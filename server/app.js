@@ -1,8 +1,22 @@
+const fs = require('fs');
+const fsp = require('fs/promises');
 const path = require('path');
 const Fastify = require('fastify');
 const { openDb } = require('./db');
 const { rescanCollection, rescanAll, listFolder } = require('./library');
 const { listCollections, createCollections } = require('./collections');
+const { listImages, firstImageId, getImageFile } = require('./images');
+const { createThumbnailer } = require('./thumbnails');
+
+const MIME = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+};
 
 function buildApp(opts = {}) {
   const app = Fastify({ logger: opts.logger ?? false });
@@ -10,6 +24,7 @@ function buildApp(opts = {}) {
   const db = opts.db || openDb(':memory:');
   app.decorate('db', db);
   app.decorate('libraryRoot', opts.libraryRoot ?? null);
+  app.decorate('thumbs', createThumbnailer({ cacheDir: opts.thumbCacheDir ?? null }));
   app.addHook('onClose', async () => db.close());
 
   app.register(require('@fastify/static'), {
@@ -79,6 +94,82 @@ function buildApp(opts = {}) {
       return reply.code(400).send({ error: 'paths must be a non-empty array of strings' });
     }
     return { results: await createCollections(app.db, app.libraryRoot, paths) };
+  });
+
+  function parseId(value) {
+    const n = Number(value);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  }
+
+  function sendImageError(err, reply) {
+    if (err.code === 'NOT_FOUND' || err.code === 'ENOENT') {
+      return reply.code(404).send({ error: 'not found' });
+    }
+    if (err.code === 'OUTSIDE_LIBRARY') {
+      return reply.code(400).send({ error: 'path outside library' });
+    }
+    throw err;
+  }
+
+  async function sendThumb(req, reply, imageId) {
+    try {
+      const { abs, keyPath } = getImageFile(app.db, app.libraryRoot, imageId);
+      const thumb = await app.thumbs.get(abs, keyPath);
+      if (!thumb) return reply.code(422).send({ error: 'thumbnail failed' });
+      reply.header('ETag', thumb.etag).header('Cache-Control', 'private, no-cache');
+      if (req.headers['if-none-match'] === thumb.etag) return reply.code(304).send();
+      return reply.type('image/webp').send(thumb.buffer);
+    } catch (err) {
+      return sendImageError(err, reply);
+    }
+  }
+
+  app.get('/api/collections/:id/images', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    try {
+      return { images: listImages(app.db, id) };
+    } catch (err) {
+      return sendImageError(err, reply);
+    }
+  });
+
+  app.get('/api/images/:id', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    if (!app.libraryRoot) return reply.code(503).send({ error: 'library not configured' });
+    try {
+      const { abs } = getImageFile(app.db, app.libraryRoot, id);
+      const st = await fsp.stat(abs);
+      const etag = '"' + Math.floor(st.mtimeMs) + '-' + st.size + '"';
+      if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+      reply
+        .header('Content-Type', MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream')
+        .header('Content-Length', st.size)
+        .header('ETag', etag)
+        .header('Cache-Control', 'private, no-cache')
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      return reply.send(fs.createReadStream(abs));
+    } catch (err) {
+      return sendImageError(err, reply);
+    }
+  });
+
+  app.get('/api/images/:id/thumb', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    if (!app.libraryRoot) return reply.code(503).send({ error: 'library not configured' });
+    return sendThumb(req, reply, id);
+  });
+
+  app.get('/api/collections/:id/thumb', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    if (!app.libraryRoot) return reply.code(503).send({ error: 'library not configured' });
+    const imageId = firstImageId(app.db, id);
+    if (imageId === null) return reply.code(404).send({ error: 'not found' });
+    return sendThumb(req, reply, imageId);
   });
 
   return app;

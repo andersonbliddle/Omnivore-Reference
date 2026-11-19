@@ -7,8 +7,10 @@ async function main() {
   const host = process.env.HOST || '0.0.0.0';
   const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'omnivore.db');
   const libraryRoot = process.env.LIBRARY_ROOT || path.join(__dirname, '..', 'data', 'library');
+  const thumbCacheDir =
+    process.env.THUMB_CACHE_DIR || path.join(__dirname, '..', 'data', 'cache');
   const db = openDb(dbPath);
-  const app = buildApp({ logger: true, db, libraryRoot });
+  const app = buildApp({ logger: true, db, libraryRoot, thumbCacheDir });
   try {
     await app.listen({ port, host });
   } catch (err) {

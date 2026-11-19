@@ -239,3 +239,152 @@ test('server: library routes without libraryRoot return 503', async () => {
     await app.close();
   }
 });
+
+async function setupImages(app, root, names = ['a.png']) {
+  const fs = require('fs');
+  const sharp = require('sharp');
+  fs.mkdirSync(path.join(root, 'col'), { recursive: true });
+  for (const n of names) {
+    await sharp({ create: { width: 400, height: 300, channels: 3, background: '#f00' } })
+      .png()
+      .toFile(path.join(root, 'col', n));
+  }
+  const id = addCollection(app, 'col');
+  await app.inject({ method: 'POST', url: `/api/collections/${id}/rescan` });
+  const list = JSON.parse(
+    (await app.inject({ method: 'GET', url: `/api/collections/${id}/images` })).body
+  ).images;
+  return { collectionId: id, images: list };
+}
+
+test(
+  'server: GET /api/images/:id streams original with type and etag',
+  withLibrary(async (app, root) => {
+    const fs = require('fs');
+    const { images } = await setupImages(app, root);
+    const res = await app.inject({ method: 'GET', url: `/api/images/${images[0].id}` });
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(res.headers['content-type'], 'image/png');
+    assert.ok(res.headers.etag.startsWith('"'));
+    assert.strictEqual(res.headers['x-content-type-options'], 'nosniff');
+    assert.ok(res.headers['content-security-policy'].includes('sandbox'));
+    assert.deepStrictEqual(res.rawPayload, fs.readFileSync(path.join(root, 'col', 'a.png')));
+  })
+);
+
+test(
+  'server: GET /api/images/:id with matching If-None-Match returns 304',
+  withLibrary(async (app, root) => {
+    const { images } = await setupImages(app, root);
+    const url = `/api/images/${images[0].id}`;
+    const first = await app.inject({ method: 'GET', url });
+    const res = await app.inject({
+      method: 'GET',
+      url,
+      headers: { 'if-none-match': first.headers.etag },
+    });
+    assert.strictEqual(res.statusCode, 304);
+  })
+);
+
+test(
+  'server: GET /api/images/:id/thumb returns webp',
+  withLibrary(async (app, root) => {
+    const sharp = require('sharp');
+    const { images } = await setupImages(app, root);
+    const url = `/api/images/${images[0].id}/thumb`;
+    const res = await app.inject({ method: 'GET', url });
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(res.headers['content-type'], 'image/webp');
+    const meta = await sharp(res.rawPayload).metadata();
+    assert.strictEqual(meta.width, 200);
+    assert.strictEqual(meta.height, 150);
+    const again = await app.inject({
+      method: 'GET',
+      url,
+      headers: { 'if-none-match': res.headers.etag },
+    });
+    assert.strictEqual(again.statusCode, 304);
+  })
+);
+
+test(
+  'server: GET /api/collections/:id/thumb uses first image, 404 when empty',
+  withLibrary(async (app, root) => {
+    const { collectionId } = await setupImages(app, root, ['b.png', 'a.png']);
+    const res = await app.inject({ method: 'GET', url: `/api/collections/${collectionId}/thumb` });
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(res.headers['content-type'], 'image/webp');
+    const emptyId = addCollection(app, 'empty');
+    const empty = await app.inject({ method: 'GET', url: `/api/collections/${emptyId}/thumb` });
+    assert.strictEqual(empty.statusCode, 404);
+  })
+);
+
+test(
+  'server: GET /api/collections/:id/images lists ids',
+  withLibrary(async (app, root) => {
+    const { images } = await setupImages(app, root, ['b.png', 'a.png']);
+    assert.deepStrictEqual(
+      images.map((i) => i.relPath),
+      ['a.png', 'b.png']
+    );
+    assert.ok(images.every((i) => Number.isInteger(i.id)));
+  })
+);
+
+test(
+  'server: image routes return 400 bad id, 404 missing',
+  withLibrary(async (app) => {
+    for (const url of ['/api/images/abc', '/api/images/0', '/api/images/1.5/thumb']) {
+      const res = await app.inject({ method: 'GET', url });
+      assert.strictEqual(res.statusCode, 400, url);
+      assert.deepStrictEqual(JSON.parse(res.body), { error: 'bad id' });
+    }
+    for (const url of [
+      '/api/images/999',
+      '/api/images/999/thumb',
+      '/api/collections/999/thumb',
+      '/api/collections/999/images',
+    ]) {
+      const res = await app.inject({ method: 'GET', url });
+      assert.strictEqual(res.statusCode, 404, url);
+      assert.deepStrictEqual(JSON.parse(res.body), { error: 'not found' });
+    }
+  })
+);
+
+test(
+  'server: broken image thumb returns 422',
+  withLibrary(async (app, root) => {
+    const fs = require('fs');
+    fs.mkdirSync(path.join(root, 'col'));
+    fs.writeFileSync(path.join(root, 'col', 'bad.jpg'), 'x');
+    const id = addCollection(app, 'col');
+    await app.inject({ method: 'POST', url: `/api/collections/${id}/rescan` });
+    const { images } = JSON.parse(
+      (await app.inject({ method: 'GET', url: `/api/collections/${id}/images` })).body
+    );
+    const orig = console.error;
+    console.error = () => {};
+    try {
+      const res = await app.inject({ method: 'GET', url: `/api/images/${images[0].id}/thumb` });
+      assert.strictEqual(res.statusCode, 422);
+      assert.deepStrictEqual(JSON.parse(res.body), { error: 'thumbnail failed' });
+    } finally {
+      console.error = orig;
+    }
+  })
+);
+
+test('server: image routes without libraryRoot return 503', async () => {
+  const app = buildApp();
+  try {
+    for (const url of ['/api/images/1', '/api/images/1/thumb', '/api/collections/1/thumb']) {
+      const res = await app.inject({ method: 'GET', url });
+      assert.strictEqual(res.statusCode, 503, url);
+    }
+  } finally {
+    await app.close();
+  }
+});
