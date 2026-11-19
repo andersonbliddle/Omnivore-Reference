@@ -145,3 +145,97 @@ test('server: rescan without libraryRoot returns 503', async () => {
     await app.close();
   }
 });
+
+test(
+  'server: GET /api/library lists root folders with added flag',
+  withLibrary(async (app, root) => {
+    const fs = require('fs');
+    fs.mkdirSync(path.join(root, 'a'));
+    fs.mkdirSync(path.join(root, 'b'));
+    addCollection(app, 'a');
+    const res = await app.inject({ method: 'GET', url: '/api/library' });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), {
+      path: '',
+      parent: null,
+      folders: [
+        { name: 'a', path: 'a', added: true },
+        { name: 'b', path: 'b', added: false },
+      ],
+    });
+  })
+);
+
+test(
+  'server: GET /api/library with .. returns 400',
+  withLibrary(async (app) => {
+    const res = await app.inject({ method: 'GET', url: '/api/library?path=..' });
+    assert.strictEqual(res.statusCode, 400);
+    assert.deepStrictEqual(JSON.parse(res.body), { error: 'path outside library' });
+  })
+);
+
+test(
+  'server: GET /api/library missing folder returns 404',
+  withLibrary(async (app) => {
+    const res = await app.inject({ method: 'GET', url: '/api/library?path=nope' });
+    assert.strictEqual(res.statusCode, 404);
+    assert.deepStrictEqual(JSON.parse(res.body), { error: 'folder not found' });
+  })
+);
+
+test(
+  'server: POST /api/collections creates and GET /api/collections lists them',
+  withLibrary(async (app, root) => {
+    const fs = require('fs');
+    fs.mkdirSync(path.join(root, 'col'));
+    fs.writeFileSync(path.join(root, 'col', 'a.jpg'), 'x');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/collections',
+      payload: { paths: ['col', 'missing'] },
+    });
+    assert.strictEqual(res.statusCode, 200);
+    const { results } = JSON.parse(res.body);
+    assert.strictEqual(results[0].name, 'col');
+    assert.strictEqual(results[0].imageCount, 1);
+    assert.strictEqual(results[1].error, 'ENOENT');
+    const list = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.strictEqual(list.statusCode, 200);
+    const { collections } = JSON.parse(list.body);
+    assert.strictEqual(collections.length, 1);
+    assert.strictEqual(collections[0].path, 'col');
+    assert.strictEqual(collections[0].imageCount, 1);
+  })
+);
+
+test(
+  'server: POST /api/collections with bad body returns 400',
+  withLibrary(async (app) => {
+    for (const payload of [{}, { paths: [] }, { paths: [1] }, { paths: 'a' }]) {
+      const res = await app.inject({ method: 'POST', url: '/api/collections', payload });
+      assert.strictEqual(res.statusCode, 400);
+      assert.deepStrictEqual(JSON.parse(res.body), {
+        error: 'paths must be a non-empty array of strings',
+      });
+    }
+  })
+);
+
+test('server: library routes without libraryRoot return 503', async () => {
+  const app = buildApp();
+  try {
+    const a = await app.inject({ method: 'GET', url: '/api/library' });
+    assert.strictEqual(a.statusCode, 503);
+    const b = await app.inject({
+      method: 'POST',
+      url: '/api/collections',
+      payload: { paths: ['a'] },
+    });
+    assert.strictEqual(b.statusCode, 503);
+    const c = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.strictEqual(c.statusCode, 200);
+  } finally {
+    await app.close();
+  }
+});

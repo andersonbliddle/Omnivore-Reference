@@ -1,2 +1,16 @@
 :root { color-scheme: dark; }
 body { background: #1e1e1e; color: #ddd; font-family: system-ui, sans-serif; margin: 2rem; }
+button { background: #333; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 0.3rem 0.7rem; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+ul { list-style: none; padding: 0; }
+#collections li { padding: 0.2rem 0; }
+#browser { background: #252526; border: 1px solid #444; border-radius: 6px; padding: 1rem; margin-top: 1rem; max-width: 40rem; }
+#browser[hidden] { display: none; }
+.browser-head { display: flex; gap: 1rem; align-items: center; }
+#breadcrumb a { color: #6cb6ff; cursor: pointer; text-decoration: underline; }
+#breadcrumb span.sep { margin: 0 0.3rem; color: #888; }
+#folders li { display: flex; gap: 0.5rem; align-items: center; padding: 0.25rem 0; }
+#folders .name { cursor: pointer; color: #6cb6ff; }
+#folders .added { color: #888; font-size: 0.85em; }
+.browser-foot { display: flex; gap: 1rem; align-items: center; }
+#browser-status { min-height: 1.2em; color: #bbb; }

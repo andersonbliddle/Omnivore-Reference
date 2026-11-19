@@ -30,6 +30,44 @@ function resolveInLibrary(root, relPath) {
   return abs;
 }
 
+function normalizeRel(relPath) {
+  if (relPath === undefined || relPath === null) relPath = '';
+  if (typeof relPath !== 'string' || relPath.includes('\0') || relPath.startsWith('/')) {
+    throw outside();
+  }
+  let p = path.posix.normalize(relPath === '' ? '.' : relPath);
+  p = p.replace(/\/+$/, '');
+  if (p === '.' || p === '') return '';
+  if (p === '..' || p.startsWith('../')) throw outside();
+  return p;
+}
+
+async function listFolder(root, relPath) {
+  const rel = normalizeRel(relPath);
+  const abs = resolveInLibrary(root, rel);
+  const st = await fsp.stat(abs);
+  if (!st.isDirectory()) {
+    const err = new Error('not a directory');
+    err.code = 'NOT_DIRECTORY';
+    throw err;
+  }
+  const entries = await fsp.readdir(abs, { withFileTypes: true });
+  const names = entries
+    .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+    .map((d) => d.name)
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+  let parent = null;
+  if (rel !== '') {
+    const d = path.posix.dirname(rel);
+    parent = d === '.' ? '' : d;
+  }
+  return {
+    path: rel,
+    parent,
+    folders: names.map((name) => ({ name, path: rel === '' ? name : rel + '/' + name })),
+  };
+}
+
 async function scanFolder(absDir) {
   const results = [];
   async function walk(dir, segments) {
@@ -87,4 +125,12 @@ async function rescanAll(db, root) {
   return results;
 }
 
-module.exports = { IMAGE_EXTENSIONS, resolveInLibrary, scanFolder, rescanCollection, rescanAll };
+module.exports = {
+  IMAGE_EXTENSIONS,
+  resolveInLibrary,
+  normalizeRel,
+  listFolder,
+  scanFolder,
+  rescanCollection,
+  rescanAll,
+};

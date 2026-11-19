@@ -4,7 +4,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { openDb, replaceCollectionImages } = require('../server/db');
-const { resolveInLibrary, scanFolder, rescanCollection, rescanAll } = require('../server/library');
+const {
+  resolveInLibrary,
+  normalizeRel,
+  listFolder,
+  scanFolder,
+  rescanCollection,
+  rescanAll,
+} = require('../server/library');
 
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-lib-'));
@@ -175,6 +182,71 @@ test('library: rescanAll reports per-collection errors and continues', async () 
     ]);
   } finally {
     db.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('library: normalizeRel cleans ./, //, trailing slash', () => {
+  assert.strictEqual(normalizeRel('./a//b/'), 'a/b');
+  assert.strictEqual(normalizeRel(''), '');
+  assert.strictEqual(normalizeRel('.'), '');
+});
+
+test('library: normalizeRel rejects .., absolute, non-string', () => {
+  for (const bad of ['a/../../x', '/etc', 5]) {
+    assert.throws(() => normalizeRel(bad), codeOf('OUTSIDE_LIBRARY'));
+  }
+});
+
+test('library: listFolder lists subfolders only, sorted naturally, skipping dotfiles, files and symlinks', async () => {
+  const root = tmp();
+  try {
+    for (const d of ['b', 'a10', 'a2', '.hidden']) fs.mkdirSync(path.join(root, d));
+    touch(path.join(root, 'x.jpg'));
+    fs.symlinkSync(path.join(root, 'b'), path.join(root, 'link'), 'dir');
+    const res = await listFolder(root, '');
+    assert.deepStrictEqual(
+      res.folders.map((f) => f.name),
+      ['a2', 'a10', 'b']
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('library: listFolder root has parent null and nested has parent path', async () => {
+  const root = tmp();
+  try {
+    fs.mkdirSync(path.join(root, 'a', 'b', 'c'), { recursive: true });
+    const r = await listFolder(root, '');
+    assert.strictEqual(r.parent, null);
+    assert.deepStrictEqual(r.folders, [{ name: 'a', path: 'a' }]);
+    const a = await listFolder(root, 'a');
+    assert.strictEqual(a.parent, '');
+    assert.strictEqual(a.path, 'a');
+    const b = await listFolder(root, 'a/b');
+    assert.strictEqual(b.parent, 'a');
+    assert.deepStrictEqual(b.folders, [{ name: 'c', path: 'a/b/c' }]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('library: listFolder on a file throws NOT_DIRECTORY', async () => {
+  const root = tmp();
+  try {
+    touch(path.join(root, 'f.jpg'));
+    await assert.rejects(() => listFolder(root, 'f.jpg'), codeOf('NOT_DIRECTORY'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('library: listFolder missing throws ENOENT', async () => {
+  const root = tmp();
+  try {
+    await assert.rejects(() => listFolder(root, 'nope'), codeOf('ENOENT'));
+  } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

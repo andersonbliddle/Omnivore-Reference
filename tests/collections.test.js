@@ -1,0 +1,101 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { openDb } = require('../server/db');
+const { listCollections, createCollections } = require('../server/collections');
+
+function tmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-col-'));
+}
+function touch(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'x');
+}
+async function withEnv(fn) {
+  const root = tmp();
+  const db = openDb(':memory:');
+  try {
+    await fn(db, root);
+  } finally {
+    db.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('collections: createCollections adds folders with name, appended positions and images', () =>
+  withEnv(async (db, root) => {
+    touch(path.join(root, 'one', 'a.jpg'));
+    touch(path.join(root, 'two', 'sub', 'b.png'));
+    touch(path.join(root, 'two', 'c.jpg'));
+    const res = await createCollections(db, root, ['one', 'two']);
+    assert.strictEqual(res[0].name, 'one');
+    assert.strictEqual(res[0].imageCount, 1);
+    assert.strictEqual(res[1].imageCount, 2);
+    const list = listCollections(db);
+    assert.deepStrictEqual(
+      list.map((c) => [c.name, c.path, c.position, c.imageCount, c.enabled]),
+      [
+        ['one', 'one', 0, 1, true],
+        ['two', 'two', 1, 2, true],
+      ]
+    );
+    const n = db.prepare('SELECT COUNT(*) AS n FROM images').get().n;
+    assert.strictEqual(n, 3);
+  }));
+
+test('collections: createCollections skips empty folder with NO_IMAGES and creates no row', () =>
+  withEnv(async (db, root) => {
+    fs.mkdirSync(path.join(root, 'empty'));
+    const res = await createCollections(db, root, ['empty']);
+    assert.deepStrictEqual(res, [{ path: 'empty', error: 'NO_IMAGES' }]);
+    assert.strictEqual(listCollections(db).length, 0);
+  }));
+
+test('collections: createCollections reports EXISTS for existing and repeated paths', () =>
+  withEnv(async (db, root) => {
+    touch(path.join(root, 'a', 'a.jpg'));
+    touch(path.join(root, 'b', 'b.jpg'));
+    await createCollections(db, root, ['a']);
+    const res = await createCollections(db, root, ['a', 'b', './b/']);
+    assert.strictEqual(res[0].error, 'EXISTS');
+    assert.strictEqual(res[1].name, 'b');
+    assert.strictEqual(res[2].error, 'EXISTS');
+    assert.strictEqual(listCollections(db).length, 2);
+  }));
+
+test('collections: createCollections reports ROOT, OUTSIDE_LIBRARY, ENOENT, NOT_DIRECTORY and continues', () =>
+  withEnv(async (db, root) => {
+    touch(path.join(root, 'file.jpg'));
+    touch(path.join(root, 'ok', 'a.jpg'));
+    const res = await createCollections(db, root, ['', '../x', 'missing', 'file.jpg', 'ok']);
+    assert.deepStrictEqual(
+      res.map((r) => r.error),
+      ['ROOT', 'OUTSIDE_LIBRARY', 'ENOENT', 'NOT_DIRECTORY', undefined]
+    );
+    assert.strictEqual(res[4].name, 'ok');
+  }));
+
+test('collections: createCollections allows nested folder of an existing collection', () =>
+  withEnv(async (db, root) => {
+    touch(path.join(root, 'p', 'a.jpg'));
+    touch(path.join(root, 'p', 'q', 'b.jpg'));
+    await createCollections(db, root, ['p']);
+    const res = await createCollections(db, root, ['p/q']);
+    assert.strictEqual(res[0].name, 'q');
+    assert.strictEqual(listCollections(db).length, 2);
+  }));
+
+test('collections: listCollections orders by position and maps fields', () =>
+  withEnv(async (db) => {
+    const ins = db.prepare(
+      'INSERT INTO collections (name, path, enabled, position, image_count, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    ins.run('late', 'late', 1, 5, 7, 1);
+    ins.run('early', 'early', 0, 1, 3, 2);
+    assert.deepStrictEqual(listCollections(db), [
+      { id: 2, name: 'early', path: 'early', enabled: false, position: 1, imageCount: 3 },
+      { id: 1, name: 'late', path: 'late', enabled: true, position: 5, imageCount: 7 },
+    ]);
+  }));

@@ -9,6 +9,24 @@
 <body>
 <h1>Omnivore Reference</h1>
 <p id="status">Checking server…</p>
+<section>
+<h2>Collections</h2>
+<button id="add-folders" type="button">Add folders…</button>
+<ul id="collections"></ul>
+</section>
+<div id="browser" hidden>
+<div class="browser-head">
+<button id="browser-up" type="button">Up</button>
+<nav id="breadcrumb"></nav>
+</div>
+<ul id="folders"></ul>
+<p id="browser-status"></p>
+<div class="browser-foot">
+<span id="selected-count">0 selected</span>
+<button id="browser-add" type="button" disabled>Add selected</button>
+<button id="browser-close" type="button">Close</button>
+</div>
+</div>
 <script src="/shared/filters.js"></script>
 <script src="/shared/session.js"></script>
 <script src="/shared/settings.js"></script>
