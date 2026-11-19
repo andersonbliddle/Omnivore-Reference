@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const path = require('path');
 const { buildApp } = require('../server/app');
 
 test('server: GET /api/health returns ok', async () => {
@@ -64,4 +65,83 @@ test('server: buildApp exposes app.db and closes it on close', async () => {
   assert.strictEqual(app.db.open, true);
   await app.close();
   assert.strictEqual(app.db.open, false);
+});
+
+function withLibrary(fn) {
+  return async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-srv-'));
+    const app = buildApp({ libraryRoot: root });
+    try {
+      await fn(app, root);
+    } finally {
+      await app.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+}
+
+function addCollection(app, p) {
+  return Number(
+    app.db
+      .prepare('INSERT INTO collections (name, path, created_at) VALUES (?, ?, ?)')
+      .run('c', p, Date.now()).lastInsertRowid
+  );
+}
+
+test(
+  'server: POST /api/collections/:id/rescan returns imageCount',
+  withLibrary(async (app, root) => {
+    const fs = require('fs');
+    fs.mkdirSync(path.join(root, 'col'));
+    fs.writeFileSync(path.join(root, 'col', 'a.jpg'), 'x');
+    const id = addCollection(app, 'col');
+    const res = await app.inject({ method: 'POST', url: `/api/collections/${id}/rescan` });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { id, imageCount: 1 });
+  })
+);
+
+test(
+  'server: rescan of collection with path outside library returns 400',
+  withLibrary(async (app) => {
+    const id = addCollection(app, '../escape');
+    const res = await app.inject({ method: 'POST', url: `/api/collections/${id}/rescan` });
+    assert.strictEqual(res.statusCode, 400);
+    assert.deepStrictEqual(JSON.parse(res.body), { error: 'path outside library' });
+  })
+);
+
+test(
+  'server: rescan unknown collection returns 404',
+  withLibrary(async (app) => {
+    const res = await app.inject({ method: 'POST', url: '/api/collections/999/rescan' });
+    assert.strictEqual(res.statusCode, 404);
+    assert.deepStrictEqual(JSON.parse(res.body), { error: 'collection not found' });
+  })
+);
+
+test(
+  'server: POST /api/rescan returns results array',
+  withLibrary(async (app, root) => {
+    const fs = require('fs');
+    fs.mkdirSync(path.join(root, 'col'));
+    const id = addCollection(app, 'col');
+    const res = await app.inject({ method: 'POST', url: '/api/rescan' });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { results: [{ id, imageCount: 0 }] });
+  })
+);
+
+test('server: rescan without libraryRoot returns 503', async () => {
+  const app = buildApp();
+  try {
+    const a = await app.inject({ method: 'POST', url: '/api/rescan' });
+    assert.strictEqual(a.statusCode, 503);
+    const b = await app.inject({ method: 'POST', url: '/api/collections/1/rescan' });
+    assert.strictEqual(b.statusCode, 503);
+  } finally {
+    await app.close();
+  }
 });
