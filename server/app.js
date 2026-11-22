@@ -2,10 +2,11 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const Fastify = require('fastify');
-const { openDb } = require('./db');
+const { openDb, getPrefs, setPref } = require('./db');
+const { validatePrefsPatch } = require('./prefs');
 const { rescanCollection, rescanAll, listFolder } = require('./library');
-const { listCollections, createCollections } = require('./collections');
-const { listImages, firstImageId, getImageFile } = require('./images');
+const { listCollections, createCollections, setEnabled } = require('./collections');
+const { listImages, firstImageId, getImageFile, pickSessionImages } = require('./images');
 const { createThumbnailer } = require('./thumbnails');
 const auth = require('./auth');
 
@@ -67,7 +68,9 @@ function buildApp(opts = {}) {
   app.addHook('onRequest', async (req, reply) => {
     if (!authOn) return;
     const route = req.routeOptions.url;
-    if (typeof route === 'string' && route.startsWith('/api/') && !PUBLIC.has(route)) {
+    // GET /api/session is the public auth check; POST /api/session (start a session) is gated.
+    const isPublic = PUBLIC.has(route) && !(route === '/api/session' && req.method !== 'GET');
+    if (typeof route === 'string' && route.startsWith('/api/') && !isPublic) {
       if (!isAuthenticated(req)) return reply.code(401).send({ error: 'unauthorized' });
     }
   });
@@ -157,6 +160,44 @@ function buildApp(opts = {}) {
     const n = Number(value);
     return Number.isInteger(n) && n > 0 ? n : null;
   }
+
+  app.patch('/api/collections/:id', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    const enabled = req.body && req.body.enabled;
+    if (typeof enabled !== 'boolean') return reply.code(400).send({ error: 'enabled must be boolean' });
+    if (setEnabled(app.db, [id], enabled) === 0) {
+      return reply.code(404).send({ error: 'collection not found' });
+    }
+    return { ok: true };
+  });
+
+  app.post('/api/collections/enabled', async (req, reply) => {
+    const body = req.body || {};
+    const { ids, enabled } = body;
+    if (!Array.isArray(ids) || !ids.every((n) => Number.isInteger(n) && n > 0)) {
+      return reply.code(400).send({ error: 'ids must be an array of positive integers' });
+    }
+    if (typeof enabled !== 'boolean') return reply.code(400).send({ error: 'enabled must be boolean' });
+    return { changed: setEnabled(app.db, ids, enabled) };
+  });
+
+  app.get('/api/prefs', async () => ({ prefs: getPrefs(app.db) }));
+
+  app.patch('/api/prefs', async (req, reply) => {
+    const result = validatePrefsPatch(req.body);
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    for (const [key, value] of Object.entries(result.patch)) setPref(app.db, key, value);
+    return { prefs: getPrefs(app.db) };
+  });
+
+  app.post('/api/session', async (req, reply) => {
+    const count = req.body && req.body.count;
+    if (!Number.isInteger(count) || count < 1 || count > 1000) {
+      return reply.code(400).send({ error: 'count must be an integer 1-1000' });
+    }
+    return { images: pickSessionImages(app.db, count) };
+  });
 
   function sendImageError(err, reply) {
     if (err.code === 'NOT_FOUND' || err.code === 'ENOENT') {

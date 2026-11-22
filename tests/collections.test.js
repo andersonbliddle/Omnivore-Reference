@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { openDb } = require('../server/db');
-const { listCollections, createCollections } = require('../server/collections');
+const { listCollections, createCollections, setEnabled } = require('../server/collections');
 
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-col-'));
@@ -99,3 +99,22 @@ test('collections: listCollections orders by position and maps fields', () =>
       { id: 1, name: 'late', path: 'late', enabled: true, position: 5, imageCount: 7 },
     ]);
   }));
+
+test('collections: setEnabled updates listed ids and ignores unknown ones', () => {
+  const db = openDb(':memory:');
+  try {
+    const ins = db.prepare('INSERT INTO collections (name, path, created_at) VALUES (?, ?, ?)');
+    const a = Number(ins.run('a', 'a', 1).lastInsertRowid);
+    const b = Number(ins.run('b', 'b', 1).lastInsertRowid);
+    assert.strictEqual(setEnabled(db, [a, 999], false), 1);
+    let list = listCollections(db);
+    assert.strictEqual(list.find((c) => c.id === a).enabled, false);
+    assert.strictEqual(list.find((c) => c.id === b).enabled, true);
+    assert.strictEqual(setEnabled(db, [a], true), 1);
+    list = listCollections(db);
+    assert.strictEqual(list.find((c) => c.id === a).enabled, true);
+    assert.strictEqual(setEnabled(db, [], true), 0);
+  } finally {
+    db.close();
+  }
+});

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { getEnabledImages, shuffle, pickSessionImages } = require('../shared/session');
+const { getEnabledImages, shuffle, pickSessionImages, formatTime, timerLevel } = require('../shared/session');
 
 function lcg(seed) {
   let s = seed;
@@ -37,4 +37,17 @@ test('pickSessionImages: returns count items, no duplicates', () => {
 });
 test('pickSessionImages: count larger than list returns all', () => {
   assert.strictEqual(pickSessionImages([1, 2, 3], 10).length, 3);
+});
+test('formatTime: pads seconds and handles minutes', () => {
+  assert.strictEqual(formatTime(65), '1:05');
+  assert.strictEqual(formatTime(0), '0:00');
+  assert.strictEqual(formatTime(600), '10:00');
+  assert.strictEqual(formatTime(9), '0:09');
+});
+test('timerLevel: danger at 10, warning at 30, none at 31', () => {
+  assert.strictEqual(timerLevel(10), 'danger');
+  assert.strictEqual(timerLevel(0), 'danger');
+  assert.strictEqual(timerLevel(11), 'warning');
+  assert.strictEqual(timerLevel(30), 'warning');
+  assert.strictEqual(timerLevel(31), '');
 });

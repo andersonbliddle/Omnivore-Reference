@@ -1,3 +1,5 @@
+const path = require('path');
+const sessionLib = require('../shared/session');
 const { resolveInLibrary } = require('./library');
 
 function notFound(msg) {
@@ -36,4 +38,16 @@ function getImageFile(db, root, imageId) {
   return { abs: resolveInLibrary(root, keyPath), keyPath };
 }
 
-module.exports = { listImages, firstImageId, getImageFile };
+function pickSessionImages(db, count, random = Math.random) {
+  const rows = db
+    .prepare(
+      `SELECT i.id AS id, i.rel_path AS rel_path
+       FROM images i JOIN collections c ON c.id = i.collection_id
+       WHERE c.enabled = 1`
+    )
+    .all()
+    .map((r) => ({ id: r.id, name: path.posix.basename(r.rel_path) }));
+  return sessionLib.pickSessionImages(rows, count, random);
+}
+
+module.exports = { listImages, firstImageId, getImageFile, pickSessionImages };

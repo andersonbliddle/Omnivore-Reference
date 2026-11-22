@@ -90,4 +90,14 @@ async function createCollections(db, root, paths) {
   return results;
 }
 
-module.exports = { listCollections, createCollections };
+function setEnabled(db, ids, enabled) {
+  const stmt = db.prepare('UPDATE collections SET enabled = ? WHERE id = ?');
+  const value = enabled ? 1 : 0;
+  return db.transaction(() => {
+    let changed = 0;
+    for (const id of ids) changed += stmt.run(value, id).changes;
+    return changed;
+  })();
+}
+
+module.exports = { listCollections, createCollections, setEnabled };

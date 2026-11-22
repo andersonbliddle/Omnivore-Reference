@@ -3,7 +3,29 @@ body { background: #1e1e1e; color: #ddd; font-family: system-ui, sans-serif; mar
 button { background: #333; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 0.3rem 0.7rem; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: default; }
 ul { list-style: none; padding: 0; }
-#collections li { padding: 0.2rem 0; }
+#toolbar { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.toolbar-gap { flex: 1; }
+.icon-size-btn.active { background: #1f6feb; border-color: #1f6feb; }
+#grid { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.tile { box-sizing: border-box; background: #252526; border: 2px solid transparent; border-radius: 4px; padding: 4px; cursor: pointer; overflow: hidden; }
+.tile img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.tile .tile-name { font-size: 0.85em; margin-top: 4px; word-break: break-word; }
+.tile .tile-count { font-size: 0.75em; color: #999; }
+.tile.active { outline: 3px solid #1f6feb; }
+#grid.size-small .tile { width: 120px; }
+#grid.size-medium .tile { width: 200px; }
+#grid.size-large .tile { width: 300px; }
+#session-setup { margin-top: 1.5rem; }
+.control-group { margin: 0.5rem 0; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.control-group input[type=number] { width: 6rem; }
+#session-message { color: #f5c542; }
+#session[hidden] { display: none; }
+#session { position: fixed; inset: 0; background: #000; z-index: 10; }
+#session-image { width: 100%; height: 100%; object-fit: contain; }
+#countdown { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); font-size: 3rem; font-weight: bold; text-shadow: 0 0 6px #000; }
+#session-controls { position: absolute; bottom: 0; left: 0; right: 0; display: flex; gap: 0.75rem; justify-content: center; align-items: center; padding: 0.75rem; background: rgba(0, 0, 0, 0.6); }
+.warning { color: #f5c542; }
+.danger { color: #ff4757; }
 #browser { background: #252526; border: 1px solid #444; border-radius: 6px; padding: 1rem; margin-top: 1rem; max-width: 40rem; }
 #browser[hidden] { display: none; }
 .browser-head { display: flex; gap: 1rem; align-items: center; }

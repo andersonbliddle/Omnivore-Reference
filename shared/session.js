@@ -18,5 +18,17 @@
     return shuffle(images, random).slice(0, count);
   }
 
-  return { getEnabledImages, shuffle, pickSessionImages };
+  function formatTime(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    const m = Math.floor(s / 60);
+    return m + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function timerLevel(seconds) {
+    if (seconds <= 10) return 'danger';
+    if (seconds <= 30) return 'warning';
+    return '';
+  }
+
+  return { getEnabledImages, shuffle, pickSessionImages, formatTime, timerLevel };
 });

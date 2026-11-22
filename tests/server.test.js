@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const path = require('path');
 const { buildApp } = require('../server/app');
 const { hashPassword } = require('../server/auth');
-const { openDb } = require('../server/db');
+const { openDb, replaceCollectionImages } = require('../server/db');
 
 test('server: GET /api/health returns ok', async () => {
   const app = buildApp({ auth: false });
@@ -533,6 +533,117 @@ test('server: static / served without cookie', async () => {
   try {
     const res = await app.inject({ method: 'GET', url: '/' });
     assert.strictEqual(res.statusCode, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+function seedDb() {
+  const db = openDb(':memory:');
+  const ins = db.prepare('INSERT INTO collections (name, path, created_at) VALUES (?, ?, ?)');
+  const a = Number(ins.run('a', 'a', 1).lastInsertRowid);
+  const b = Number(ins.run('b', 'b', 1).lastInsertRowid);
+  replaceCollectionImages(db, a, [{ relPath: 'one.jpg', mtimeMs: 1, size: 1 }]);
+  replaceCollectionImages(db, b, [{ relPath: 'two.jpg', mtimeMs: 1, size: 1 }]);
+  return { db, a, b };
+}
+const json = (payload) => ({ payload, headers: { 'content-type': 'application/json' } });
+
+test('server: PATCH /api/collections/:id toggles enabled and 404s unknown', async () => {
+  const { db, a } = seedDb();
+  const app = buildApp({ auth: false, db });
+  try {
+    let res = await app.inject({ method: 'PATCH', url: `/api/collections/${a}`, ...json({ enabled: false }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { ok: true });
+    res = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.strictEqual(JSON.parse(res.body).collections.find((c) => c.id === a).enabled, false);
+    res = await app.inject({ method: 'PATCH', url: '/api/collections/999', ...json({ enabled: true }) });
+    assert.strictEqual(res.statusCode, 404);
+    res = await app.inject({ method: 'PATCH', url: '/api/collections/abc', ...json({ enabled: true }) });
+    assert.strictEqual(res.statusCode, 400);
+    res = await app.inject({ method: 'PATCH', url: `/api/collections/${a}`, ...json({ enabled: 'yes' }) });
+    assert.strictEqual(res.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: POST /api/collections/enabled sets many', async () => {
+  const { db, a, b } = seedDb();
+  const app = buildApp({ auth: false, db });
+  try {
+    let res = await app.inject({ method: 'POST', url: '/api/collections/enabled', ...json({ ids: [a, b], enabled: false }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { changed: 2 });
+    res = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.ok(JSON.parse(res.body).collections.every((c) => c.enabled === false));
+    res = await app.inject({ method: 'POST', url: '/api/collections/enabled', ...json({ ids: [], enabled: true }) });
+    assert.deepStrictEqual(JSON.parse(res.body), { changed: 0 });
+    for (const bad of [{ ids: 'x', enabled: true }, { ids: [0], enabled: true }, { ids: [1.5], enabled: true }, { ids: [a], enabled: 1 }]) {
+      res = await app.inject({ method: 'POST', url: '/api/collections/enabled', ...json(bad) });
+      assert.strictEqual(res.statusCode, 400);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: PATCH /api/prefs validates and persists', async () => {
+  const app = buildApp({ auth: false });
+  try {
+    let res = await app.inject({ method: 'PATCH', url: '/api/prefs', ...json({ timerDuration: 120, iconSize: 'large' }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.strictEqual(JSON.parse(res.body).prefs.timerDuration, 120);
+    res = await app.inject({ method: 'GET', url: '/api/prefs' });
+    const { prefs } = JSON.parse(res.body);
+    assert.strictEqual(prefs.timerDuration, 120);
+    assert.strictEqual(prefs.iconSize, 'large');
+    res = await app.inject({ method: 'PATCH', url: '/api/prefs', ...json({ timerDuration: 1 }) });
+    assert.strictEqual(res.statusCode, 400);
+    assert.ok(JSON.parse(res.body).error.includes('timerDuration'));
+    res = await app.inject({ method: 'PATCH', url: '/api/prefs', ...json({ bogus: 1 }) });
+    assert.strictEqual(res.statusCode, 400);
+    res = await app.inject({ method: 'GET', url: '/api/prefs' });
+    assert.strictEqual(JSON.parse(res.body).prefs.timerDuration, 120);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: POST /api/session returns images from enabled collections only', async () => {
+  const { db, b } = seedDb();
+  db.prepare('UPDATE collections SET enabled = 0 WHERE id = ?').run(b);
+  const app = buildApp({ auth: false, db });
+  try {
+    let res = await app.inject({ method: 'POST', url: '/api/session', ...json({ count: 10 }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body).images.map((i) => i.name), ['one.jpg']);
+    db.prepare('UPDATE collections SET enabled = 0').run();
+    res = await app.inject({ method: 'POST', url: '/api/session', ...json({ count: 10 }) });
+    assert.deepStrictEqual(JSON.parse(res.body), { images: [] });
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: POST /api/session rejects bad count', async () => {
+  const app = buildApp({ auth: false });
+  try {
+    for (const bad of [{}, { count: 0 }, { count: 1001 }, { count: 1.5 }, { count: '5' }]) {
+      const res = await app.inject({ method: 'POST', url: '/api/session', ...json(bad) });
+      assert.strictEqual(res.statusCode, 400, JSON.stringify(bad));
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: POST /api/session is 401 without cookie', async () => {
+  const app = await authApp();
+  try {
+    const res = await app.inject({ method: 'POST', url: '/api/session', ...json({ count: 5 }) });
+    assert.strictEqual(res.statusCode, 401);
   } finally {
     await app.close();
   }

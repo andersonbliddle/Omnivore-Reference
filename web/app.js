@@ -17,7 +17,6 @@ document.addEventListener('DOMContentLoaded', () => {
       });
   }
 
-  const collectionsEl = document.getElementById('collections');
   const browser = document.getElementById('browser');
   const breadcrumb = document.getElementById('breadcrumb');
   const foldersEl = document.getElementById('folders');
@@ -50,28 +49,247 @@ document.addEventListener('DOMContentLoaded', () => {
     return data;
   }
 
+  const grid = document.getElementById('grid');
+  const timerInput = document.getElementById('timer-duration');
+  const lengthInput = document.getElementById('session-length');
+  const sessionMessage = document.getElementById('session-message');
+  const sessionEl = document.getElementById('session');
+  const sessionImage = document.getElementById('session-image');
+  const countdownEl = document.getElementById('countdown');
+  const counterEl = document.getElementById('session-counter');
+  const pauseBtn = document.getElementById('pause-resume');
+  const fullscreenBtn = document.getElementById('fullscreen');
+  const iconSizeBtns = document.querySelectorAll('.icon-size-btn');
+
+  function patchJson(url, body) {
+    return getJson(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  function postJson(url, body) {
+    return getJson(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  let collectionList = [];
+
+  function renderCollections() {
+    grid.replaceChildren();
+    if (collectionList.length === 0) {
+      const p = document.createElement('p');
+      p.textContent = 'No collections yet';
+      grid.appendChild(p);
+      return;
+    }
+    for (const c of collectionList) {
+      const tile = document.createElement('div');
+      tile.className = 'tile' + (c.enabled ? ' active' : '');
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.src = `/api/collections/${c.id}/thumb`;
+      img.alt = '';
+      const name = document.createElement('div');
+      name.className = 'tile-name';
+      name.textContent = c.name;
+      const count = document.createElement('div');
+      count.className = 'tile-count';
+      count.textContent = `${c.imageCount} images`;
+      tile.append(img, name, count);
+      tile.addEventListener('click', async () => {
+        const next = !c.enabled;
+        c.enabled = next;
+        tile.classList.toggle('active', next);
+        try {
+          await patchJson(`/api/collections/${c.id}`, { enabled: next });
+        } catch (err) {
+          c.enabled = !next;
+          tile.classList.toggle('active', !next);
+          status.textContent = `Failed to update collection: ${err.message}`;
+        }
+      });
+      grid.appendChild(tile);
+    }
+  }
+
   async function loadCollections() {
     try {
       const { collections } = await getJson('/api/collections');
-      collectionsEl.replaceChildren();
-      if (collections.length === 0) {
-        const li = document.createElement('li');
-        li.textContent = 'No collections yet';
-        collectionsEl.appendChild(li);
-        return;
-      }
-      for (const c of collections) {
-        const li = document.createElement('li');
-        li.textContent = `${c.name} — ${c.imageCount} images`;
-        collectionsEl.appendChild(li);
-      }
+      collectionList = collections;
+      renderCollections();
     } catch (err) {
-      collectionsEl.replaceChildren();
-      const li = document.createElement('li');
-      li.textContent = `Failed to load collections: ${err.message}`;
-      collectionsEl.appendChild(li);
+      grid.replaceChildren();
+      const p = document.createElement('p');
+      p.textContent = `Failed to load collections: ${err.message}`;
+      grid.appendChild(p);
     }
   }
+
+  async function setAllEnabled(enabled) {
+    try {
+      await postJson('/api/collections/enabled', {
+        ids: collectionList.map((c) => c.id),
+        enabled,
+      });
+      await loadCollections();
+    } catch (err) {
+      status.textContent = `Failed to update collections: ${err.message}`;
+    }
+  }
+  document.getElementById('select-all').addEventListener('click', () => setAllEnabled(true));
+  document.getElementById('deselect-all').addEventListener('click', () => setAllEnabled(false));
+
+  function savePref(patch) {
+    return patchJson('/api/prefs', patch).catch((err) => {
+      status.textContent = `Failed to save setting: ${err.message}`;
+    });
+  }
+
+  function setIconSize(size) {
+    grid.className = `size-${size}`;
+    iconSizeBtns.forEach((b) => b.classList.toggle('active', b.dataset.size === size));
+  }
+  iconSizeBtns.forEach((b) =>
+    b.addEventListener('click', () => {
+      setIconSize(b.dataset.size);
+      savePref({ iconSize: b.dataset.size });
+    })
+  );
+
+  function clampInput(input) {
+    const min = Number(input.min);
+    const max = Number(input.max);
+    let v = Math.round(Number(input.value));
+    if (!Number.isFinite(v)) v = Number(input.defaultValue);
+    v = Math.min(max, Math.max(min, v));
+    input.value = v;
+    return v;
+  }
+  timerInput.addEventListener('change', () => savePref({ timerDuration: clampInput(timerInput) }));
+  lengthInput.addEventListener('change', () => savePref({ sessionLength: clampInput(lengthInput) }));
+  document.querySelectorAll('[data-timer]').forEach((b) =>
+    b.addEventListener('click', () => {
+      timerInput.value = b.dataset.timer;
+      savePref({ timerDuration: clampInput(timerInput) });
+    })
+  );
+  document.querySelectorAll('[data-session]').forEach((b) =>
+    b.addEventListener('click', () => {
+      lengthInput.value = b.dataset.session;
+      savePref({ sessionLength: clampInput(lengthInput) });
+    })
+  );
+
+  async function loadPrefs() {
+    try {
+      const { prefs } = await getJson('/api/prefs');
+      timerInput.value = prefs.timerDuration;
+      lengthInput.value = prefs.sessionLength;
+      setIconSize(prefs.iconSize);
+    } catch (err) {
+      status.textContent = `Failed to load settings: ${err.message}`;
+    }
+  }
+
+  // Session
+  let sessionImages = [];
+  let sessionIndex = 0;
+  let remaining = 0;
+  let paused = false;
+  let sessionTimer = null;
+  let timerDuration = 60;
+
+  function renderCountdown() {
+    countdownEl.textContent = OmnivoreSession.formatTime(remaining);
+    countdownEl.className = OmnivoreSession.timerLevel(remaining);
+  }
+
+  function showImage() {
+    const img = sessionImages[sessionIndex];
+    sessionImage.src = `/api/images/${img.id}`;
+    sessionImage.alt = img.name;
+    counterEl.textContent = `${sessionIndex + 1} / ${sessionImages.length}`;
+    const upcoming = sessionImages[sessionIndex + 1];
+    if (upcoming) new Image().src = `/api/images/${upcoming.id}`;
+    remaining = timerDuration;
+    renderCountdown();
+  }
+
+  function endSession() {
+    clearInterval(sessionTimer);
+    sessionTimer = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    sessionEl.hidden = true;
+    sessionImage.removeAttribute('src');
+    appEl.hidden = false;
+  }
+
+  function nextImage() {
+    if (sessionIndex + 1 >= sessionImages.length) {
+      endSession();
+      return;
+    }
+    sessionIndex++;
+    showImage();
+  }
+
+  function prevImage() {
+    if (sessionIndex === 0) return;
+    sessionIndex--;
+    showImage();
+  }
+
+  function tick() {
+    if (paused) return;
+    remaining--;
+    if (remaining <= 0) {
+      nextImage();
+      return;
+    }
+    renderCountdown();
+  }
+
+  document.getElementById('start-session').addEventListener('click', async () => {
+    sessionMessage.textContent = '';
+    try {
+      const count = clampInput(lengthInput);
+      timerDuration = clampInput(timerInput);
+      const { images } = await postJson('/api/session', { count });
+      if (images.length === 0) {
+        sessionMessage.textContent = 'Select at least one collection.';
+        return;
+      }
+      sessionImages = images;
+      sessionIndex = 0;
+      paused = false;
+      pauseBtn.textContent = 'Pause';
+      appEl.hidden = true;
+      sessionEl.hidden = false;
+      showImage();
+      clearInterval(sessionTimer);
+      sessionTimer = setInterval(tick, 1000);
+    } catch (err) {
+      sessionMessage.textContent = `Failed to start: ${err.message}`;
+    }
+  });
+
+  document.getElementById('prev-image').addEventListener('click', prevImage);
+  document.getElementById('next-image').addEventListener('click', nextImage);
+  document.getElementById('end-session').addEventListener('click', endSession);
+  pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+  });
+  if (!document.fullscreenEnabled) fullscreenBtn.hidden = true;
+  fullscreenBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => {});
+  });
 
   function updateSelection() {
     countEl.textContent = `${selected.size} selected`;
@@ -193,7 +411,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loginForm.hidden = true;
     appEl.hidden = false;
     checkHealth();
-    loadCollections();
+    loadPrefs().then(loadCollections);
   }
 
   loginForm.addEventListener('submit', async (e) => {
