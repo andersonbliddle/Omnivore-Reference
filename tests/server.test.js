@@ -2,9 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { buildApp } = require('../server/app');
+const { hashPassword } = require('../server/auth');
+const { openDb } = require('../server/db');
 
 test('server: GET /api/health returns ok', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     assert.strictEqual(res.statusCode, 200);
@@ -15,7 +17,7 @@ test('server: GET /api/health returns ok', async () => {
 });
 
 test('server: GET / serves web/index.html', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     const res = await app.inject({ method: 'GET', url: '/' });
     assert.strictEqual(res.statusCode, 200);
@@ -27,7 +29,7 @@ test('server: GET / serves web/index.html', async () => {
 });
 
 test('server: GET /shared/filters.js serves shared module', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     const res = await app.inject({ method: 'GET', url: '/shared/filters.js' });
     assert.strictEqual(res.statusCode, 200);
@@ -38,7 +40,7 @@ test('server: GET /shared/filters.js serves shared module', async () => {
 });
 
 test('server: unknown API route returns 404', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     const res = await app.inject({ method: 'GET', url: '/api/nope' });
     assert.strictEqual(res.statusCode, 404);
@@ -48,7 +50,7 @@ test('server: unknown API route returns 404', async () => {
 });
 
 test('server: path traversal outside web root is refused', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     for (const url of ['/../package.json', '/shared/../package.json']) {
       const res = await app.inject({ method: 'GET', url });
@@ -60,7 +62,7 @@ test('server: path traversal outside web root is refused', async () => {
 });
 
 test('server: buildApp exposes app.db and closes it on close', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   assert.ok(app.db);
   assert.strictEqual(app.db.open, true);
   await app.close();
@@ -72,7 +74,7 @@ function withLibrary(fn) {
     const fs = require('fs');
     const os = require('os');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-srv-'));
-    const app = buildApp({ libraryRoot: root });
+    const app = buildApp({ auth: false, libraryRoot: root });
     try {
       await fn(app, root);
     } finally {
@@ -135,7 +137,7 @@ test(
 );
 
 test('server: rescan without libraryRoot returns 503', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     const a = await app.inject({ method: 'POST', url: '/api/rescan' });
     assert.strictEqual(a.statusCode, 503);
@@ -223,7 +225,7 @@ test(
 );
 
 test('server: library routes without libraryRoot return 503', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     const a = await app.inject({ method: 'GET', url: '/api/library' });
     assert.strictEqual(a.statusCode, 503);
@@ -378,12 +380,159 @@ test(
 );
 
 test('server: image routes without libraryRoot return 503', async () => {
-  const app = buildApp();
+  const app = buildApp({ auth: false });
   try {
     for (const url of ['/api/images/1', '/api/images/1/thumb', '/api/collections/1/thumb']) {
       const res = await app.inject({ method: 'GET', url });
       assert.strictEqual(res.statusCode, 503, url);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+async function authApp(extra = {}) {
+  const passwordHash = await hashPassword('pw');
+  return buildApp({ auth: { passwordHash, failDelayMs: 0 }, ...extra });
+}
+
+function login(app, password) {
+  return app.inject({ method: 'POST', url: '/api/login', payload: { password } });
+}
+
+function cookieOf(res) {
+  return res.headers['set-cookie'].split(';')[0];
+}
+
+test('server: buildApp throws without auth option', () => {
+  assert.throws(() => buildApp(), /auth option required/);
+});
+
+test('server: protected route 401 without cookie', async () => {
+  const app = await authApp();
+  try {
+    const res = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.strictEqual(res.statusCode, 401);
+    assert.deepStrictEqual(JSON.parse(res.body), { error: 'unauthorized' });
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: health stays public with auth on', async () => {
+  const app = await authApp();
+  try {
+    const res = await app.inject({ method: 'GET', url: '/api/health' });
+    assert.strictEqual(res.statusCode, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: login wrong password 401', async () => {
+  const app = await authApp();
+  try {
+    const res = await login(app, 'bad');
+    assert.strictEqual(res.statusCode, 401);
+    assert.deepStrictEqual(JSON.parse(res.body), { error: 'wrong password' });
+    assert.strictEqual(res.headers['set-cookie'], undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: login non-string 400', async () => {
+  const app = await authApp();
+  try {
+    assert.strictEqual((await login(app, 42)).statusCode, 400);
+    const res = await app.inject({ method: 'POST', url: '/api/login', payload: {} });
+    assert.strictEqual(res.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: login sets cookie and unlocks /api/collections', async () => {
+  const app = await authApp();
+  try {
+    const res = await login(app, 'pw');
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { ok: true });
+    const header = res.headers['set-cookie'];
+    assert.ok(header.includes('HttpOnly'));
+    assert.ok(header.includes('SameSite=Lax'));
+    assert.ok(header.includes('Max-Age=31536000'));
+    const ok = await app.inject({
+      method: 'GET',
+      url: '/api/collections',
+      headers: { cookie: cookieOf(res) },
+    });
+    assert.strictEqual(ok.statusCode, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: session reports authenticated before/after login', async () => {
+  const app = await authApp();
+  try {
+    const before = await app.inject({ method: 'GET', url: '/api/session' });
+    assert.deepStrictEqual(JSON.parse(before.body), { authenticated: false });
+    const res = await login(app, 'pw');
+    const after = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: cookieOf(res) },
+    });
+    assert.deepStrictEqual(JSON.parse(after.body), { authenticated: true });
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: logout clears cookie', async () => {
+  const app = await authApp();
+  try {
+    const res = await app.inject({ method: 'POST', url: '/api/logout' });
+    assert.strictEqual(res.statusCode, 200);
+    assert.ok(res.headers['set-cookie'].startsWith('omnivore_session=;'));
+    assert.ok(res.headers['set-cookie'].includes('Max-Age=0'));
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: expired cookie rejected', async () => {
+  const passwordHash = await hashPassword('pw');
+  const db = openDb(':memory:');
+  const app1 = buildApp({ db, auth: { passwordHash, failDelayMs: 0 } });
+  const cookie = cookieOf(await login(app1, 'pw'));
+  const later = Date.now() + 366 * 24 * 60 * 60 * 1000;
+  // app1.close() would close the shared db, so build app2 first and close only app2
+  const app2 = buildApp({ db, auth: { passwordHash, failDelayMs: 0, now: () => later } });
+  try {
+    const same = await app1.inject({
+      method: 'GET',
+      url: '/api/collections',
+      headers: { cookie },
+    });
+    assert.strictEqual(same.statusCode, 200);
+    const res = await app2.inject({
+      method: 'GET',
+      url: '/api/collections',
+      headers: { cookie },
+    });
+    assert.strictEqual(res.statusCode, 401);
+  } finally {
+    await app2.close();
+  }
+});
+
+test('server: static / served without cookie', async () => {
+  const app = await authApp();
+  try {
+    const res = await app.inject({ method: 'GET', url: '/' });
+    assert.strictEqual(res.statusCode, 200);
   } finally {
     await app.close();
   }

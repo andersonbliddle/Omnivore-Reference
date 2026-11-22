@@ -47,7 +47,9 @@ CREATE TABLE prefs (
 );
 `;
 
-const MIGRATIONS = [SQL_V1];
+const SQL_V2 = 'CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);';
+
+const MIGRATIONS = [SQL_V1, SQL_V2];
 
 const DEFAULT_PREFS = {
   timerDuration: 60,

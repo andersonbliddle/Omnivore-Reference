@@ -7,6 +7,11 @@ const { rescanCollection, rescanAll, listFolder } = require('./library');
 const { listCollections, createCollections } = require('./collections');
 const { listImages, firstImageId, getImageFile } = require('./images');
 const { createThumbnailer } = require('./thumbnails');
+const auth = require('./auth');
+
+const PUBLIC = new Set(['/api/health', '/api/login', '/api/session', '/api/logout']);
+const COOKIE = 'omnivore_session';
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 const MIME = {
   '.jpg': 'image/jpeg',
@@ -19,6 +24,7 @@ const MIME = {
 };
 
 function buildApp(opts = {}) {
+  if (opts.auth === undefined) throw new Error('auth option required');
   const app = Fastify({ logger: opts.logger ?? false });
 
   const db = opts.db || openDb(':memory:');
@@ -37,7 +43,58 @@ function buildApp(opts = {}) {
     decorateReply: false,
   });
 
+  const authOn = opts.auth !== false;
+  let fp = null;
+  let secret = null;
+  let passwordHash = null;
+  let failDelayMs = 1000;
+  let now = Date.now;
+  if (authOn) {
+    ({ passwordHash } = opts.auth);
+    if (opts.auth.failDelayMs !== undefined) failDelayMs = opts.auth.failDelayMs;
+    if (opts.auth.now) now = opts.auth.now;
+    auth.parseHash(passwordHash);
+    fp = auth.fingerprint(passwordHash);
+    secret = auth.getOrCreateSecret(db);
+  }
+
+  function isAuthenticated(req) {
+    if (!authOn) return true;
+    const token = auth.parseCookies(req.headers.cookie)[COOKIE];
+    return auth.verifyToken(secret, fp, token, now());
+  }
+
+  app.addHook('onRequest', async (req, reply) => {
+    if (!authOn) return;
+    const route = req.routeOptions.url;
+    if (typeof route === 'string' && route.startsWith('/api/') && !PUBLIC.has(route)) {
+      if (!isAuthenticated(req)) return reply.code(401).send({ error: 'unauthorized' });
+    }
+  });
+
   app.get('/api/health', async () => ({ ok: true }));
+
+  app.post('/api/login', async (req, reply) => {
+    const password = req.body && req.body.password;
+    if (typeof password !== 'string') return reply.code(400).send({ error: 'password required' });
+    if (!authOn || !(await auth.verifyPassword(password, passwordHash))) {
+      await new Promise((resolve) => setTimeout(resolve, failDelayMs));
+      return reply.code(401).send({ error: 'wrong password' });
+    }
+    const token = auth.signToken(secret, fp, now() + YEAR_MS);
+    reply.header(
+      'Set-Cookie',
+      `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`
+    );
+    return { ok: true };
+  });
+
+  app.get('/api/session', async (req) => ({ authenticated: isAuthenticated(req) }));
+
+  app.post('/api/logout', async (req, reply) => {
+    reply.header('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+    return { ok: true };
+  });
 
   app.post('/api/collections/:id/rescan', async (req, reply) => {
     if (!app.libraryRoot) return reply.code(503).send({ error: 'library not configured' });

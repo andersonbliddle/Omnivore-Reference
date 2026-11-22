@@ -14,3 +14,5 @@ ul { list-style: none; padding: 0; }
 #folders .added { color: #888; font-size: 0.85em; }
 .browser-foot { display: flex; gap: 1rem; align-items: center; }
 #browser-status { min-height: 1.2em; color: #bbb; }
+#login[hidden], #app[hidden] { display: none; }
+#login-error { color: #f88; min-height: 1.2em; }

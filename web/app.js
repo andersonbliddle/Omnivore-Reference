@@ -1,14 +1,21 @@
 document.addEventListener('DOMContentLoaded', () => {
   const status = document.getElementById('status');
   document.body.dataset.shared = typeof OmnivoreFilters === 'object' ? 'loaded' : 'missing';
-  fetch('/api/health')
-    .then((res) => res.json())
-    .then((data) => {
-      status.textContent = data.ok === true ? 'Server OK' : 'Server error';
-    })
-    .catch(() => {
-      status.textContent = 'Server unreachable';
-    });
+  const loginForm = document.getElementById('login');
+  const loginPassword = document.getElementById('login-password');
+  const loginError = document.getElementById('login-error');
+  const appEl = document.getElementById('app');
+
+  function checkHealth() {
+    fetch('/api/health')
+      .then((res) => res.json())
+      .then((data) => {
+        status.textContent = data.ok === true ? 'Server OK' : 'Server error';
+      })
+      .catch(() => {
+        status.textContent = 'Server unreachable';
+      });
+  }
 
   const collectionsEl = document.getElementById('collections');
   const browser = document.getElementById('browser');
@@ -34,6 +41,11 @@ document.addEventListener('DOMContentLoaded', () => {
   async function getJson(url, options) {
     const res = await fetch(url, options);
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      appEl.hidden = true;
+      loginForm.hidden = false;
+      throw new Error('Not logged in');
+    }
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   }
@@ -177,5 +189,47 @@ document.addEventListener('DOMContentLoaded', () => {
     browser.hidden = true;
   });
 
-  loadCollections();
+  function startApp() {
+    loginForm.hidden = true;
+    appEl.hidden = false;
+    checkHealth();
+    loadCollections();
+  }
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    loginError.textContent = '';
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: loginPassword.value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        loginError.textContent = data.error || `HTTP ${res.status}`;
+        return;
+      }
+      loginPassword.value = '';
+      startApp();
+    } catch {
+      loginError.textContent = 'Server unreachable';
+    }
+  });
+
+  document.getElementById('logout').addEventListener('click', async () => {
+    await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    location.reload();
+  });
+
+  fetch('/api/session')
+    .then((res) => res.json())
+    .then((data) => {
+      if (data.authenticated) startApp();
+      else loginForm.hidden = false;
+    })
+    .catch(() => {
+      status.textContent = 'Server unreachable';
+      appEl.hidden = false;
+    });
 });

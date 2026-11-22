@@ -11,9 +11,9 @@ function addCollection(db, name = 'c', p = 'a/b') {
     .run(name, p, Date.now()).lastInsertRowid;
 }
 
-test('db: migrations set user_version to 1 and create all tables', () => {
+test('db: migrations set user_version to 2 and create all tables', () => {
   const db = openDb(':memory:');
-  assert.strictEqual(db.pragma('user_version', { simple: true }), 1);
+  assert.strictEqual(db.pragma('user_version', { simple: true }), 2);
   const names = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
     .all()
@@ -26,6 +26,7 @@ test('db: migrations set user_version to 1 and create all tables', () => {
     'practice_set_collections',
     'images',
     'prefs',
+    'meta',
   ]) {
     assert.ok(names.includes(t), 'missing table ' + t);
   }
@@ -41,7 +42,7 @@ test('db: reopening a file DB does not rerun migrations', () => {
     db.close();
     db = openDb(file);
     assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM collections').get().n, 1);
-    assert.strictEqual(db.pragma('user_version', { simple: true }), 1);
+    assert.strictEqual(db.pragma('user_version', { simple: true }), 2);
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
