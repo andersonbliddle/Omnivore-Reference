@@ -19,9 +19,20 @@
 <section>
 <h2>Collections</h2>
 <button id="add-folders" type="button">Add folders…</button>
+<div id="filters">
+<input id="text-filter" type="text" maxlength="50" placeholder="Search by name...">
+<button id="regex-toggle" type="button">Regex</button>
+<span class="filter-hint">Click: include · Right-click: exclude</span>
+<div id="tag-filters"></div>
+<button id="clear-filters" type="button">Clear Filters</button>
+</div>
 <div id="toolbar">
 <button id="select-all" type="button">Select all</button>
 <button id="deselect-all" type="button">Deselect all</button>
+<button id="select-filtered" type="button">Select filtered</button>
+<button id="deselect-filtered" type="button">Deselect filtered</button>
+<button id="mass-add-tag" type="button" disabled>Add tag to selected</button>
+<button id="mass-remove-tag" type="button" disabled>Remove tag from selected</button>
 <span class="toolbar-gap"></span>
 <button type="button" class="icon-size-btn" data-size="small">Small</button>
 <button type="button" class="icon-size-btn" data-size="medium">Medium</button>
@@ -58,6 +69,22 @@
 <span id="session-message"></span>
 </div>
 </section>
+<div id="tag-menu" hidden>
+<h3 id="tag-menu-title"></h3>
+<div id="tag-menu-tags"></div>
+<input id="tag-menu-input" maxlength="20" placeholder="Add new tag...">
+<button id="tag-menu-add" type="button">Add</button>
+<button id="tag-menu-close" type="button">Close</button>
+<p id="tag-menu-error"></p>
+</div>
+<div id="mass-tag" hidden>
+<h3 id="mass-tag-title"></h3>
+<input id="mass-tag-input" maxlength="20" placeholder="New tag...">
+<button id="mass-tag-create" type="button">Create &amp; Add</button>
+<div id="mass-tag-tags"></div>
+<button id="mass-tag-close" type="button">Close</button>
+<p id="mass-tag-error"></p>
+</div>
 <div id="browser" hidden>
 <div class="browser-head">
 <button id="browser-up" type="button">Up</button>

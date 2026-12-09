@@ -648,3 +648,49 @@ test('server: POST /api/session is 401 without cookie', async () => {
     await app.close();
   }
 });
+
+test('server: POST /api/collections/tags adds and removes, GET shows tags', async () => {
+  const { db, a, b } = seedDb();
+  const app = buildApp({ auth: false, db });
+  try {
+    let res = await app.inject({ method: 'POST', url: '/api/collections/tags', ...json({ ids: [a, b], tag: ' pose ', action: 'add' }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { changed: 2 });
+    res = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.ok(JSON.parse(res.body).collections.every((c) => c.tags.length === 1 && c.tags[0] === 'pose'));
+    res = await app.inject({ method: 'POST', url: '/api/collections/tags', ...json({ ids: [a], tag: 'pose', action: 'remove' }) });
+    assert.deepStrictEqual(JSON.parse(res.body), { changed: 1 });
+    res = await app.inject({ method: 'GET', url: '/api/collections' });
+    const list = JSON.parse(res.body).collections;
+    assert.deepStrictEqual(list.find((c) => c.id === a).tags, []);
+    assert.deepStrictEqual(list.find((c) => c.id === b).tags, ['pose']);
+    res = await app.inject({ method: 'POST', url: '/api/collections/tags', ...json({ ids: [], tag: 'pose', action: 'add' }) });
+    assert.deepStrictEqual(JSON.parse(res.body), { changed: 0 });
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: POST /api/collections/tags rejects bad ids, action and tag name', async () => {
+  const { db, a } = seedDb();
+  const app = buildApp({ auth: false, db });
+  try {
+    const bads = [
+      { ids: 'x', tag: 't', action: 'add' },
+      { ids: [0], tag: 't', action: 'add' },
+      { ids: [1.5], tag: 't', action: 'add' },
+      { ids: [a], tag: 't', action: 'nope' },
+      { ids: [a], tag: '', action: 'add' },
+      { ids: [a], tag: 'a!', action: 'add' },
+      { ids: [a], tag: 'a'.repeat(21), action: 'add' },
+      { ids: [a], action: 'add' },
+    ];
+    for (const bad of bads) {
+      const res = await app.inject({ method: 'POST', url: '/api/collections/tags', ...json(bad) });
+      assert.strictEqual(res.statusCode, 400, JSON.stringify(bad));
+      assert.ok(JSON.parse(res.body).error);
+    }
+  } finally {
+    await app.close();
+  }
+});

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { filterCollections, collectTags } = require('../shared/filters');
+const { filterCollections, collectTags, validateTagName } = require('../shared/filters');
 
 const cols = [
   { name: 'Hands Study', tags: ['anatomy', 'hands'] },
@@ -50,4 +50,17 @@ test('filterCollections: collection without tags array is handled', () => {
 test('collectTags: unions tags and skips missing arrays', () => {
   const s = collectTags([{ tags: ['a', 'b'] }, {}, { tags: ['b', 'c'] }]);
   assert.deepStrictEqual([...s].sort(), ['a', 'b', 'c']);
+});
+
+test('validateTagName: trims and accepts letters, digits, space, - and _', () => {
+  assert.deepStrictEqual(validateTagName('  Pose-1_a b  '), { ok: true, name: 'Pose-1_a b' });
+});
+test('validateTagName: rejects empty, over 20 chars, and other characters', () => {
+  assert.deepStrictEqual(validateTagName('   '), { ok: false, error: 'Tag name is required' });
+  assert.deepStrictEqual(validateTagName('a'.repeat(21)), { ok: false, error: 'Tag name must be 20 characters or less' });
+  assert.strictEqual(validateTagName('a'.repeat(20)).ok, true);
+  assert.deepStrictEqual(validateTagName('a!'), {
+    ok: false,
+    error: 'Tag names can only contain letters, numbers, spaces, hyphens, and underscores',
+  });
 });

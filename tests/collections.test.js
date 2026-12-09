@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { openDb } = require('../server/db');
-const { listCollections, createCollections, setEnabled } = require('../server/collections');
+const { listCollections, createCollections, setEnabled, updateTags } = require('../server/collections');
 
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-col-'));
@@ -95,8 +95,8 @@ test('collections: listCollections orders by position and maps fields', () =>
     ins.run('late', 'late', 1, 5, 7, 1);
     ins.run('early', 'early', 0, 1, 3, 2);
     assert.deepStrictEqual(listCollections(db), [
-      { id: 2, name: 'early', path: 'early', enabled: false, position: 1, imageCount: 3 },
-      { id: 1, name: 'late', path: 'late', enabled: true, position: 5, imageCount: 7 },
+      { id: 2, name: 'early', path: 'early', enabled: false, position: 1, imageCount: 3, tags: [] },
+      { id: 1, name: 'late', path: 'late', enabled: true, position: 5, imageCount: 7, tags: [] },
     ]);
   }));
 
@@ -114,6 +114,53 @@ test('collections: setEnabled updates listed ids and ignores unknown ones', () =
     list = listCollections(db);
     assert.strictEqual(list.find((c) => c.id === a).enabled, true);
     assert.strictEqual(setEnabled(db, [], true), 0);
+  } finally {
+    db.close();
+  }
+});
+
+function seedTwo(db) {
+  const ins = db.prepare('INSERT INTO collections (name, path, created_at) VALUES (?, ?, ?)');
+  return [Number(ins.run('a', 'a', 1).lastInsertRowid), Number(ins.run('b', 'b', 2).lastInsertRowid)];
+}
+
+test('collections: listCollections includes sorted tags', () => {
+  const db = openDb(':memory:');
+  try {
+    const [a, b] = seedTwo(db);
+    updateTags(db, [a], 'zebra', 'add');
+    updateTags(db, [a, b], 'apple', 'add');
+    const list = listCollections(db);
+    assert.deepStrictEqual(list.find((c) => c.id === a).tags, ['apple', 'zebra']);
+    assert.deepStrictEqual(list.find((c) => c.id === b).tags, ['apple']);
+  } finally {
+    db.close();
+  }
+});
+
+test('collections: updateTags add creates tag once and links ids, ignoring unknown and duplicates', () => {
+  const db = openDb(':memory:');
+  try {
+    const [a, b] = seedTwo(db);
+    assert.deepStrictEqual(updateTags(db, [a, b, 999], 'x', 'add'), { changed: 2 });
+    assert.deepStrictEqual(updateTags(db, [a, 999], 'x', 'add'), { changed: 0 });
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM tags').get().n, 1);
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM collection_tags').get().n, 2);
+  } finally {
+    db.close();
+  }
+});
+
+test('collections: updateTags remove unlinks and prunes unused tags', () => {
+  const db = openDb(':memory:');
+  try {
+    const [a, b] = seedTwo(db);
+    updateTags(db, [a, b], 'x', 'add');
+    assert.deepStrictEqual(updateTags(db, [a, 999], 'x', 'remove'), { changed: 1 });
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM tags').get().n, 1);
+    assert.deepStrictEqual(updateTags(db, [b], 'x', 'remove'), { changed: 1 });
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM tags').get().n, 0);
+    assert.deepStrictEqual(updateTags(db, [a], 'nope', 'remove'), { changed: 0 });
   } finally {
     db.close();
   }

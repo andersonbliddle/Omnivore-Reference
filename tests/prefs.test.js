@@ -13,7 +13,8 @@ test('prefs: validatePrefsPatch accepts valid keys', () => {
 
 test('prefs: validatePrefsPatch rejects unknown keys, out-of-range and non-integer values, empty body', () => {
   const bad = [
-    [{ useRegex: true }, 'useRegex'],
+    [{ useRegex: 'yes' }, 'useRegex'],
+    [{ bogus: true }, 'bogus'],
     [{ timerDuration: 4 }, 'timerDuration'],
     [{ timerDuration: 3601 }, 'timerDuration'],
     [{ timerDuration: 10.5 }, 'timerDuration'],
@@ -31,4 +32,10 @@ test('prefs: validatePrefsPatch rejects unknown keys, out-of-range and non-integ
   for (const body of [{}, null, undefined, 'x', [], 5]) {
     assert.strictEqual(validatePrefsPatch(body).ok, false);
   }
+});
+
+test('prefs: validatePrefsPatch accepts boolean useRegex and rejects non-boolean', () => {
+  assert.deepStrictEqual(validatePrefsPatch({ useRegex: true }), { ok: true, patch: { useRegex: true } });
+  assert.deepStrictEqual(validatePrefsPatch({ useRegex: false }), { ok: true, patch: { useRegex: false } });
+  for (const v of [1, 'true', null]) assert.strictEqual(validatePrefsPatch({ useRegex: v }).ok, false);
 });

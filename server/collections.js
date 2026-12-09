@@ -4,6 +4,16 @@ const { replaceCollectionImages } = require('./db');
 const { normalizeRel, resolveInLibrary, scanFolder } = require('./library');
 
 function listCollections(db) {
+  const tagsById = new Map();
+  const tagRows = db
+    .prepare(
+      'SELECT ct.collection_id, t.name FROM collection_tags ct JOIN tags t ON t.id = ct.tag_id ORDER BY t.name'
+    )
+    .all();
+  for (const r of tagRows) {
+    if (!tagsById.has(r.collection_id)) tagsById.set(r.collection_id, []);
+    tagsById.get(r.collection_id).push(r.name);
+  }
   return db
     .prepare(
       'SELECT id, name, path, enabled, position, image_count FROM collections ORDER BY position, id'
@@ -16,6 +26,7 @@ function listCollections(db) {
       enabled: row.enabled === 1,
       position: row.position,
       imageCount: row.image_count,
+      tags: tagsById.get(row.id) || [],
     }));
 }
 
@@ -100,4 +111,29 @@ function setEnabled(db, ids, enabled) {
   })();
 }
 
-module.exports = { listCollections, createCollections, setEnabled };
+function updateTags(db, ids, tag, action) {
+  return db.transaction(() => {
+    let changed = 0;
+    if (action === 'add') {
+      db.prepare('INSERT OR IGNORE INTO tags (name) VALUES (?)').run(tag);
+      const { id: tagId } = db.prepare('SELECT id FROM tags WHERE name = ?').get(tag);
+      const exists = db.prepare('SELECT 1 FROM collections WHERE id = ?');
+      const link = db.prepare(
+        'INSERT OR IGNORE INTO collection_tags (collection_id, tag_id) VALUES (?, ?)'
+      );
+      for (const id of ids) {
+        if (exists.get(id)) changed += link.run(id, tagId).changes;
+      }
+    } else {
+      const row = db.prepare('SELECT id FROM tags WHERE name = ?').get(tag);
+      if (row) {
+        const del = db.prepare('DELETE FROM collection_tags WHERE collection_id = ? AND tag_id = ?');
+        for (const id of ids) changed += del.run(id, row.id).changes;
+        db.prepare('DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM collection_tags)').run();
+      }
+    }
+    return { changed };
+  })();
+}
+
+module.exports = { listCollections, createCollections, setEnabled, updateTags };

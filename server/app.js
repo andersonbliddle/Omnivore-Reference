@@ -5,10 +5,11 @@ const Fastify = require('fastify');
 const { openDb, getPrefs, setPref } = require('./db');
 const { validatePrefsPatch } = require('./prefs');
 const { rescanCollection, rescanAll, listFolder } = require('./library');
-const { listCollections, createCollections, setEnabled } = require('./collections');
+const { listCollections, createCollections, setEnabled, updateTags } = require('./collections');
 const { listImages, firstImageId, getImageFile, pickSessionImages } = require('./images');
 const { createThumbnailer } = require('./thumbnails');
 const auth = require('./auth');
+const { validateTagName } = require('../shared/filters');
 
 const PUBLIC = new Set(['/api/health', '/api/login', '/api/session', '/api/logout']);
 const COOKIE = 'omnivore_session';
@@ -180,6 +181,19 @@ function buildApp(opts = {}) {
     }
     if (typeof enabled !== 'boolean') return reply.code(400).send({ error: 'enabled must be boolean' });
     return { changed: setEnabled(app.db, ids, enabled) };
+  });
+
+  app.post('/api/collections/tags', async (req, reply) => {
+    const { ids, tag, action } = req.body || {};
+    if (!Array.isArray(ids) || !ids.every((n) => Number.isInteger(n) && n > 0)) {
+      return reply.code(400).send({ error: 'ids must be an array of positive integers' });
+    }
+    if (action !== 'add' && action !== 'remove') {
+      return reply.code(400).send({ error: 'action must be add or remove' });
+    }
+    const v = validateTagName(tag);
+    if (!v.ok) return reply.code(400).send({ error: v.error });
+    return updateTags(app.db, ids, v.name, action);
   });
 
   app.get('/api/prefs', async () => ({ prefs: getPrefs(app.db) }));

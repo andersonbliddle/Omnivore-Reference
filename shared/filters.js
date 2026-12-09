@@ -42,5 +42,15 @@
     return tags;
   }
 
-  return { filterCollections, collectTags };
+  function validateTagName(raw) {
+    const name = String(raw == null ? '' : raw).trim();
+    if (name.length === 0) return { ok: false, error: 'Tag name is required' };
+    if (name.length > 20) return { ok: false, error: 'Tag name must be 20 characters or less' };
+    if (!/^[a-zA-Z0-9\-_\s]+$/.test(name)) {
+      return { ok: false, error: 'Tag names can only contain letters, numbers, spaces, hyphens, and underscores' };
+    }
+    return { ok: true, name };
+  }
+
+  return { filterCollections, collectTags, validateTagName };
 });

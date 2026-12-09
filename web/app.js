@@ -78,16 +78,243 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   let collectionList = [];
+  const includeTags = new Set();
+  const excludeTags = new Set();
+  let textFilter = '';
+  let useRegex = false;
+  const textInput = document.getElementById('text-filter');
+  const regexBtn = document.getElementById('regex-toggle');
+  const tagFiltersEl = document.getElementById('tag-filters');
+  const clearBtn = document.getElementById('clear-filters');
+  const massAddBtn = document.getElementById('mass-add-tag');
+  const massRemoveBtn = document.getElementById('mass-remove-tag');
+  const tagMenu = document.getElementById('tag-menu');
+  const tagMenuTitle = document.getElementById('tag-menu-title');
+  const tagMenuTags = document.getElementById('tag-menu-tags');
+  const tagMenuInput = document.getElementById('tag-menu-input');
+  const tagMenuError = document.getElementById('tag-menu-error');
+  const massTag = document.getElementById('mass-tag');
+  const massTagTitle = document.getElementById('mass-tag-title');
+  const massTagInput = document.getElementById('mass-tag-input');
+  const massTagCreate = document.getElementById('mass-tag-create');
+  const massTagTags = document.getElementById('mass-tag-tags');
+  const massTagError = document.getElementById('mass-tag-error');
+  let tagMenuId = null;
+  let massMode = null;
+
+  function filtered() {
+    return OmnivoreFilters.filterCollections(collectionList, { textFilter, useRegex, includeTags, excludeTags });
+  }
+
+  function filtersActive() {
+    return textFilter !== '' || includeTags.size > 0 || excludeTags.size > 0;
+  }
+
+  function updateMassButtons() {
+    const any = collectionList.some((c) => c.enabled);
+    massAddBtn.disabled = !any;
+    massRemoveBtn.disabled = !any;
+  }
+
+  function renderTagFilters() {
+    const all = [...OmnivoreFilters.collectTags(collectionList)].sort();
+    for (const t of [...includeTags]) if (!all.includes(t)) includeTags.delete(t);
+    for (const t of [...excludeTags]) if (!all.includes(t)) excludeTags.delete(t);
+    tagFiltersEl.replaceChildren();
+    if (all.length === 0) {
+      const span = document.createElement('span');
+      span.className = 'filter-hint';
+      span.textContent = 'No tags yet';
+      tagFiltersEl.appendChild(span);
+    }
+    for (const t of all) {
+      const el = document.createElement('span');
+      el.className =
+        'filter-tag' + (includeTags.has(t) ? ' active' : '') + (excludeTags.has(t) ? ' excluded' : '');
+      el.textContent = t;
+      el.addEventListener('click', () => {
+        excludeTags.delete(t);
+        if (!includeTags.delete(t)) includeTags.add(t);
+        refreshFilters();
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        includeTags.delete(t);
+        if (!excludeTags.delete(t)) excludeTags.add(t);
+        refreshFilters();
+      });
+      tagFiltersEl.appendChild(el);
+    }
+    clearBtn.textContent = filtersActive() ? 'Clear All Filters' : 'Clear Filters';
+    regexBtn.classList.toggle('active', useRegex);
+  }
+
+  function refreshFilters() {
+    renderCollections();
+    renderTagFilters();
+  }
+
+  textInput.addEventListener('input', () => {
+    textFilter = textInput.value;
+    refreshFilters();
+  });
+  textInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      textInput.value = '';
+      textFilter = '';
+      refreshFilters();
+    }
+  });
+  regexBtn.addEventListener('click', () => {
+    useRegex = !useRegex;
+    refreshFilters();
+    savePref({ useRegex });
+  });
+  clearBtn.addEventListener('click', () => {
+    includeTags.clear();
+    excludeTags.clear();
+    textFilter = '';
+    textInput.value = '';
+    refreshFilters();
+  });
+
+  function closeTagMenu() {
+    tagMenu.hidden = true;
+    tagMenuId = null;
+  }
+
+  function renderTagMenu() {
+    const c = collectionList.find((x) => x.id === tagMenuId);
+    if (!c) {
+      closeTagMenu();
+      return;
+    }
+    tagMenuTitle.textContent = c.name;
+    tagMenuTags.replaceChildren();
+    for (const t of [...OmnivoreFilters.collectTags(collectionList)].sort()) {
+      const chip = document.createElement('span');
+      const has = c.tags.includes(t);
+      chip.className = 'menu-chip' + (has ? ' on' : '');
+      chip.textContent = t;
+      chip.addEventListener('click', () => editTags([c.id], t, has ? 'remove' : 'add', tagMenuError));
+      tagMenuTags.appendChild(chip);
+    }
+  }
+
+  async function editTags(ids, tag, action, errorEl) {
+    try {
+      const { changed } = await postJson('/api/collections/tags', { ids, tag, action });
+      await loadCollections();
+      return changed;
+    } catch (err) {
+      errorEl.textContent = err.message;
+      return null;
+    }
+  }
+
+  function openTagMenu(c, x, y) {
+    tagMenuId = c.id;
+    tagMenuError.textContent = '';
+    tagMenuInput.value = '';
+    renderTagMenu();
+    tagMenu.style.left = `${x}px`;
+    tagMenu.style.top = `${y}px`;
+    tagMenu.hidden = false;
+  }
+
+  async function addFromTagMenu() {
+    const v = OmnivoreFilters.validateTagName(tagMenuInput.value);
+    if (!v.ok) {
+      tagMenuError.textContent = v.error;
+      return;
+    }
+    tagMenuError.textContent = '';
+    const changed = await editTags([tagMenuId], v.name, 'add', tagMenuError);
+    if (changed !== null) tagMenuInput.value = '';
+  }
+  document.getElementById('tag-menu-add').addEventListener('click', addFromTagMenu);
+  tagMenuInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') addFromTagMenu();
+  });
+  document.getElementById('tag-menu-close').addEventListener('click', closeTagMenu);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!tagMenu.hidden) closeTagMenu();
+    if (!massTag.hidden) massTag.hidden = true;
+  });
+  document.addEventListener('mousedown', (e) => {
+    if (!tagMenu.hidden && !tagMenu.contains(e.target)) closeTagMenu();
+  });
+
+  function openMassTag(mode) {
+    massMode = mode;
+    const enabled = collectionList.filter((c) => c.enabled);
+    massTagError.textContent = '';
+    massTagInput.value = '';
+    const add = mode === 'add';
+    massTagTitle.textContent = add ? 'Add tag to selected' : 'Remove tag from selected';
+    massTagInput.hidden = !add;
+    massTagCreate.hidden = !add;
+    const tags = add
+      ? [...OmnivoreFilters.collectTags(collectionList)]
+      : [...OmnivoreFilters.collectTags(enabled)];
+    massTagTags.replaceChildren();
+    for (const t of tags.sort()) {
+      const chip = document.createElement('span');
+      chip.className = 'menu-chip';
+      chip.textContent = t;
+      chip.addEventListener('click', () => applyMassTag(t));
+      massTagTags.appendChild(chip);
+    }
+    massTag.hidden = false;
+  }
+
+  async function applyMassTag(tag) {
+    const ids = collectionList.filter((c) => c.enabled).map((c) => c.id);
+    const action = massMode;
+    const changed = await editTags(ids, tag, action, massTagError);
+    if (changed === null) return;
+    massTag.hidden = true;
+    status.textContent =
+      action === 'add'
+        ? `Added "${tag}" to ${changed} collection(s)`
+        : `Removed "${tag}" from ${changed} collection(s)`;
+  }
+
+  massAddBtn.addEventListener('click', () => openMassTag('add'));
+  massRemoveBtn.addEventListener('click', () => openMassTag('remove'));
+  massTagCreate.addEventListener('click', () => {
+    const v = OmnivoreFilters.validateTagName(massTagInput.value);
+    if (!v.ok) {
+      massTagError.textContent = v.error;
+      return;
+    }
+    applyMassTag(v.name);
+  });
+  massTagInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') massTagCreate.click();
+  });
+  document.getElementById('mass-tag-close').addEventListener('click', () => {
+    massTag.hidden = true;
+  });
 
   function renderCollections() {
     grid.replaceChildren();
+    updateMassButtons();
+    const visible = filtered();
     if (collectionList.length === 0) {
       const p = document.createElement('p');
       p.textContent = 'No collections yet';
       grid.appendChild(p);
       return;
     }
-    for (const c of collectionList) {
+    if (visible.length === 0) {
+      const p = document.createElement('p');
+      p.textContent = 'No collections match the filters';
+      grid.appendChild(p);
+      return;
+    }
+    for (const c of visible) {
       const tile = document.createElement('div');
       tile.className = 'tile' + (c.enabled ? ' active' : '');
       const img = document.createElement('img');
@@ -100,16 +327,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const count = document.createElement('div');
       count.className = 'tile-count';
       count.textContent = `${c.imageCount} images`;
-      tile.append(img, name, count);
+      const tagsRow = document.createElement('div');
+      tagsRow.className = 'tile-tags';
+      for (const t of c.tags) {
+        const chip = document.createElement('span');
+        chip.className = 'tag-chip';
+        chip.textContent = t;
+        tagsRow.appendChild(chip);
+      }
+      tile.append(img, name, count, tagsRow);
+      tile.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openTagMenu(c, e.clientX, e.clientY);
+      });
       tile.addEventListener('click', async () => {
         const next = !c.enabled;
         c.enabled = next;
         tile.classList.toggle('active', next);
+        updateMassButtons();
         try {
           await patchJson(`/api/collections/${c.id}`, { enabled: next });
         } catch (err) {
           c.enabled = !next;
           tile.classList.toggle('active', !next);
+          updateMassButtons();
           status.textContent = `Failed to update collection: ${err.message}`;
         }
       });
@@ -122,6 +363,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const { collections } = await getJson('/api/collections');
       collectionList = collections;
       renderCollections();
+      renderTagFilters();
+      if (tagMenuId !== null && !tagMenu.hidden) renderTagMenu();
     } catch (err) {
       grid.replaceChildren();
       const p = document.createElement('p');
@@ -130,10 +373,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  async function setAllEnabled(enabled) {
+  async function setAllEnabled(enabled, list = collectionList) {
     try {
       await postJson('/api/collections/enabled', {
-        ids: collectionList.map((c) => c.id),
+        ids: list.map((c) => c.id),
         enabled,
       });
       await loadCollections();
@@ -143,6 +386,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   document.getElementById('select-all').addEventListener('click', () => setAllEnabled(true));
   document.getElementById('deselect-all').addEventListener('click', () => setAllEnabled(false));
+  document.getElementById('select-filtered').addEventListener('click', () => setAllEnabled(true, filtered()));
+  document.getElementById('deselect-filtered').addEventListener('click', () => setAllEnabled(false, filtered()));
 
   function savePref(patch) {
     return patchJson('/api/prefs', patch).catch((err) => {
@@ -191,6 +436,8 @@ document.addEventListener('DOMContentLoaded', () => {
       timerInput.value = prefs.timerDuration;
       lengthInput.value = prefs.sessionLength;
       setIconSize(prefs.iconSize);
+      useRegex = prefs.useRegex === true;
+      regexBtn.classList.toggle('active', useRegex);
     } catch (err) {
       status.textContent = `Failed to load settings: ${err.message}`;
     }
