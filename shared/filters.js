@@ -52,5 +52,15 @@
     return { ok: true, name };
   }
 
-  return { filterCollections, collectTags, validateTagName };
+  function validatePracticeSetName(raw) {
+    const name = String(raw == null ? '' : raw).trim();
+    if (name.length === 0) return { ok: false, error: 'Practice set name is required' };
+    if (name.length > 30) return { ok: false, error: 'Practice set name must be 30 characters or less' };
+    if (!/^[a-zA-Z0-9\-_\s]+$/.test(name)) {
+      return { ok: false, error: 'Practice set names can only contain letters, numbers, spaces, hyphens, and underscores' };
+    }
+    return { ok: true, name };
+  }
+
+  return { filterCollections, collectTags, validateTagName, validatePracticeSetName };
 });

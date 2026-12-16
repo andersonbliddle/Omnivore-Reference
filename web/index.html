@@ -19,6 +19,14 @@
 <section>
 <h2>Collections</h2>
 <button id="add-folders" type="button">Add folders…</button>
+<div id="practice-sets">
+<select id="practice-set-select">
+<option value="">Select Practice Set...</option>
+</select>
+<button id="save-set" type="button" disabled>Save as set…</button>
+<button id="update-set" type="button" disabled>Update</button>
+<button id="delete-set" type="button" disabled>Delete</button>
+</div>
 <div id="filters">
 <input id="text-filter" type="text" maxlength="50" placeholder="Search by name...">
 <button id="regex-toggle" type="button">Regex</button>
@@ -84,6 +92,19 @@
 <div id="mass-tag-tags"></div>
 <button id="mass-tag-close" type="button">Close</button>
 <p id="mass-tag-error"></p>
+</div>
+<div id="save-set-dialog" hidden>
+<h3>Save practice set</h3>
+<p id="save-set-count"></p>
+<input id="save-set-name" maxlength="30" placeholder="Practice set name">
+<button id="save-set-confirm" type="button">Save</button>
+<button id="save-set-cancel" type="button">Cancel</button>
+<p id="save-set-error"></p>
+</div>
+<div id="confirm-dialog" hidden>
+<p id="confirm-message"></p>
+<button id="confirm-ok" type="button"></button>
+<button id="confirm-cancel" type="button">Cancel</button>
 </div>
 <div id="browser" hidden>
 <div class="browser-head">

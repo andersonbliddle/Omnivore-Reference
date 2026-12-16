@@ -45,7 +45,11 @@ document.addEventListener('DOMContentLoaded', () => {
       loginForm.hidden = false;
       throw new Error('Not logged in');
     }
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
     return data;
   }
 
@@ -74,6 +78,48 @@ document.addEventListener('DOMContentLoaded', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+    });
+  }
+
+  function sendJson(method, url, body) {
+    const options = { method };
+    if (body !== undefined) {
+      options.headers = { 'Content-Type': 'application/json' };
+      options.body = JSON.stringify(body);
+    }
+    return getJson(url, options);
+  }
+
+  const confirmEl = document.getElementById('confirm-dialog');
+  const confirmMessage = document.getElementById('confirm-message');
+  const confirmOk = document.getElementById('confirm-ok');
+  const confirmCancel = document.getElementById('confirm-cancel');
+
+  function confirmDialog(message, okLabel, danger) {
+    return new Promise((resolve) => {
+      confirmMessage.textContent = message;
+      confirmOk.textContent = okLabel;
+      confirmOk.classList.toggle('danger', !!danger);
+      confirmEl.hidden = false;
+      confirmCancel.focus();
+      function finish(result) {
+        confirmEl.hidden = true;
+        confirmOk.removeEventListener('click', onOk);
+        confirmCancel.removeEventListener('click', onCancel);
+        document.removeEventListener('keydown', onKey, true);
+        resolve(result);
+      }
+      function onOk() { finish(true); }
+      function onCancel() { finish(false); }
+      function onKey(e) {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          finish(false);
+        }
+      }
+      confirmOk.addEventListener('click', onOk);
+      confirmCancel.addEventListener('click', onCancel);
+      document.addEventListener('keydown', onKey, true);
     });
   }
 
@@ -114,6 +160,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const any = collectionList.some((c) => c.enabled);
     massAddBtn.disabled = !any;
     massRemoveBtn.disabled = !any;
+    updateSetButtons();
   }
 
   function renderTagFilters() {
@@ -430,6 +477,186 @@ document.addEventListener('DOMContentLoaded', () => {
     })
   );
 
+  // Practice sets
+  let practiceSets = [];
+  let currentSetId = null;
+  const setSelect = document.getElementById('practice-set-select');
+  const saveSetBtn = document.getElementById('save-set');
+  const updateSetBtn = document.getElementById('update-set');
+  const deleteSetBtn = document.getElementById('delete-set');
+  const saveDialog = document.getElementById('save-set-dialog');
+  const saveCount = document.getElementById('save-set-count');
+  const saveName = document.getElementById('save-set-name');
+  const saveError = document.getElementById('save-set-error');
+  const saveConfirm = document.getElementById('save-set-confirm');
+  const saveCancel = document.getElementById('save-set-cancel');
+
+  function enabledIds() {
+    return collectionList.filter((c) => c.enabled).map((c) => c.id);
+  }
+
+  function countText(n) {
+    return `${n} collection(s)`;
+  }
+
+  function currentSet() {
+    return practiceSets.find((s) => s.id === currentSetId) || null;
+  }
+
+  function updateSetButtons() {
+    const hasSel = collectionList.some((c) => c.enabled);
+    saveSetBtn.disabled = !hasSel;
+    updateSetBtn.disabled = !hasSel || currentSetId === null;
+    deleteSetBtn.disabled = currentSetId === null;
+  }
+
+  function renderSetSelect() {
+    setSelect.replaceChildren();
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = 'Select Practice Set...';
+    setSelect.appendChild(first);
+    for (const s of practiceSets) {
+      const o = document.createElement('option');
+      o.value = String(s.id);
+      o.textContent = s.name;
+      setSelect.appendChild(o);
+    }
+    setSelect.value = currentSetId === null ? '' : String(currentSetId);
+    updateSetButtons();
+  }
+
+  async function loadPracticeSets() {
+    try {
+      const { practiceSets: list } = await getJson('/api/practice-sets');
+      practiceSets = list;
+      if (currentSetId !== null && !currentSet()) currentSetId = null;
+    } catch (err) {
+      status.textContent = `Practice set error: ${err.message}`;
+    }
+    renderSetSelect();
+  }
+
+  setSelect.addEventListener('change', async () => {
+    if (setSelect.value === '') {
+      currentSetId = null;
+      updateSetButtons();
+      savePref({ currentPracticeSet: null });
+      return;
+    }
+    const id = Number(setSelect.value);
+    try {
+      const result = await sendJson('POST', `/api/practice-sets/${id}/load`, undefined);
+      currentSetId = id;
+      await loadCollections();
+      status.textContent = `Loaded "${result.name}" (${countText(result.enabledCount)})`;
+    } catch (err) {
+      status.textContent = `Practice set error: ${err.message}`;
+      setSelect.value = currentSetId === null ? '' : String(currentSetId);
+    }
+    updateSetButtons();
+  });
+
+  function closeSaveDialog() {
+    saveDialog.hidden = true;
+    document.removeEventListener('keydown', onSaveKey, true);
+  }
+
+  function onSaveKey(e) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      closeSaveDialog();
+    }
+  }
+
+  saveSetBtn.addEventListener('click', () => {
+    saveCount.textContent = `${countText(enabledIds().length)} selected`;
+    saveName.value = '';
+    saveError.textContent = '';
+    saveDialog.hidden = false;
+    document.addEventListener('keydown', onSaveKey, true);
+    saveName.focus();
+  });
+
+  saveCancel.addEventListener('click', closeSaveDialog);
+
+  async function doSaveSet() {
+    const v = OmnivoreFilters.validatePracticeSetName(saveName.value);
+    if (!v.ok) {
+      saveError.textContent = v.error;
+      return;
+    }
+    saveError.textContent = '';
+    const ids = enabledIds();
+    try {
+      let result;
+      try {
+        result = await postJson('/api/practice-sets', { name: v.name, ids });
+      } catch (err) {
+        if (err.status !== 409) throw err;
+        const ok = await confirmDialog(
+          `A practice set named "${v.name}" already exists. Overwrite it?`,
+          'Overwrite'
+        );
+        if (!ok) return;
+        result = await postJson('/api/practice-sets', { name: v.name, ids, overwrite: true });
+      }
+      closeSaveDialog();
+      currentSetId = result.id;
+      savePref({ currentPracticeSet: result.id });
+      await loadPracticeSets();
+      status.textContent = `Saved "${result.name}" with ${countText(result.collectionCount)}`;
+    } catch (err) {
+      closeSaveDialog();
+      status.textContent = `Practice set error: ${err.message}`;
+    }
+  }
+
+  saveConfirm.addEventListener('click', doSaveSet);
+  saveName.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      doSaveSet();
+    }
+  });
+
+  updateSetBtn.addEventListener('click', async () => {
+    const set = currentSet();
+    if (!set) return;
+    const ids = enabledIds();
+    const ok = await confirmDialog(
+      `Update practice set "${set.name}" with current selection (${countText(ids.length)})?`,
+      'Update'
+    );
+    if (!ok) return;
+    try {
+      const result = await sendJson('PUT', `/api/practice-sets/${set.id}`, { ids });
+      await loadPracticeSets();
+      status.textContent = `Updated "${result.name}" with ${countText(result.collectionCount)}`;
+    } catch (err) {
+      status.textContent = `Practice set error: ${err.message}`;
+    }
+  });
+
+  deleteSetBtn.addEventListener('click', async () => {
+    const set = currentSet();
+    if (!set) return;
+    const ok = await confirmDialog(
+      `Delete practice set "${set.name}"? This cannot be undone.`,
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    try {
+      await sendJson('DELETE', `/api/practice-sets/${set.id}`);
+      currentSetId = null;
+      await loadPracticeSets();
+      status.textContent = `Deleted practice set "${set.name}"`;
+    } catch (err) {
+      status.textContent = `Practice set error: ${err.message}`;
+    }
+  });
+
   async function loadPrefs() {
     try {
       const { prefs } = await getJson('/api/prefs');
@@ -438,6 +665,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setIconSize(prefs.iconSize);
       useRegex = prefs.useRegex === true;
       regexBtn.classList.toggle('active', useRegex);
+      currentSetId = prefs.currentPracticeSet ?? null;
     } catch (err) {
       status.textContent = `Failed to load settings: ${err.message}`;
     }
@@ -658,7 +886,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loginForm.hidden = true;
     appEl.hidden = false;
     checkHealth();
-    loadPrefs().then(loadCollections);
+    loadPrefs().then(loadPracticeSets).then(loadCollections);
   }
 
   loginForm.addEventListener('submit', async (e) => {

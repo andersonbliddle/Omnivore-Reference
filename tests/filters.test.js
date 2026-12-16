@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { filterCollections, collectTags, validateTagName } = require('../shared/filters');
+const { filterCollections, collectTags, validateTagName, validatePracticeSetName } = require('../shared/filters');
 
 const cols = [
   { name: 'Hands Study', tags: ['anatomy', 'hands'] },
@@ -62,5 +62,22 @@ test('validateTagName: rejects empty, over 20 chars, and other characters', () =
   assert.deepStrictEqual(validateTagName('a!'), {
     ok: false,
     error: 'Tag names can only contain letters, numbers, spaces, hyphens, and underscores',
+  });
+});
+
+test('validatePracticeSetName: trims and accepts up to 30 allowed chars', () => {
+  assert.deepStrictEqual(validatePracticeSetName('  Warm-up_1 a  '), { ok: true, name: 'Warm-up_1 a' });
+  assert.strictEqual(validatePracticeSetName('a'.repeat(30)).ok, true);
+});
+
+test('validatePracticeSetName: rejects empty, over 30 chars, and other characters', () => {
+  assert.deepStrictEqual(validatePracticeSetName('   '), { ok: false, error: 'Practice set name is required' });
+  assert.deepStrictEqual(validatePracticeSetName('a'.repeat(31)), {
+    ok: false,
+    error: 'Practice set name must be 30 characters or less',
+  });
+  assert.deepStrictEqual(validatePracticeSetName('a!'), {
+    ok: false,
+    error: 'Practice set names can only contain letters, numbers, spaces, hyphens, and underscores',
   });
 });

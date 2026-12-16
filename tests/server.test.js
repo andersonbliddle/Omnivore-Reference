@@ -694,3 +694,66 @@ test('server: POST /api/collections/tags rejects bad ids, action and tag name', 
     await app.close();
   }
 });
+
+test('server: practice set routes save, list, update, load and delete', async () => {
+  const app = buildApp({ auth: false });
+  try {
+    const a = addCollection(app, 'a');
+    const b = addCollection(app, 'b');
+    const call = async (method, url, payload) => {
+      const res = await app.inject({ method, url, payload });
+      return { status: res.statusCode, body: JSON.parse(res.body) };
+    };
+    let r = await call('POST', '/api/practice-sets', { name: ' Set 1 ', ids: [a] });
+    assert.strictEqual(r.status, 201);
+    assert.deepStrictEqual(r.body, { id: r.body.id, name: 'Set 1', collectionCount: 1 });
+    const id = r.body.id;
+    r = await call('GET', '/api/practice-sets');
+    assert.deepStrictEqual(r.body.practiceSets.map((s) => [s.name, s.collectionIds]), [['Set 1', [a]]]);
+    r = await call('PUT', `/api/practice-sets/${id}`, { ids: [b] });
+    assert.deepStrictEqual(r.body, { id, name: 'Set 1', collectionCount: 1 });
+    r = await call('POST', `/api/practice-sets/${id}/load`);
+    assert.deepStrictEqual(r.body, { id, name: 'Set 1', enabledCount: 1 });
+    r = await call('GET', '/api/collections');
+    assert.deepStrictEqual(r.body.collections.map((c) => c.enabled), [false, true]);
+    r = await call('GET', '/api/prefs');
+    assert.strictEqual(r.body.prefs.currentPracticeSet, id);
+    r = await call('DELETE', `/api/practice-sets/${id}`);
+    assert.deepStrictEqual(r.body, { ok: true });
+    r = await call('GET', '/api/prefs');
+    assert.strictEqual(r.body.prefs.currentPracticeSet, null);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: practice set routes reject bad name, ids and unknown id, 409 on duplicate', async () => {
+  const app = buildApp({ auth: false });
+  try {
+    const a = addCollection(app, 'a');
+    const call = async (method, url, payload) => {
+      const res = await app.inject({ method, url, payload });
+      return { status: res.statusCode, body: JSON.parse(res.body) };
+    };
+    assert.strictEqual((await call('POST', '/api/practice-sets', { name: 'a!', ids: [a] })).status, 400);
+    assert.strictEqual((await call('POST', '/api/practice-sets', { name: '', ids: [a] })).status, 400);
+    for (const ids of [[], 'x', [0], [1.5], undefined]) {
+      assert.strictEqual((await call('POST', '/api/practice-sets', { name: 'ok', ids })).status, 400);
+    }
+    assert.strictEqual((await call('PUT', '/api/practice-sets/abc', { ids: [a] })).status, 400);
+    assert.deepStrictEqual((await call('PUT', '/api/practice-sets/abc', { ids: [a] })).body, { error: 'bad id' });
+    assert.strictEqual((await call('PUT', '/api/practice-sets/5', { ids: [] })).status, 400);
+    assert.strictEqual((await call('PUT', '/api/practice-sets/5', { ids: [a] })).status, 404);
+    assert.strictEqual((await call('DELETE', '/api/practice-sets/5')).status, 404);
+    assert.strictEqual((await call('DELETE', '/api/practice-sets/0')).status, 400);
+    assert.strictEqual((await call('POST', '/api/practice-sets/5/load')).status, 404);
+    assert.strictEqual((await call('POST', '/api/practice-sets/x/load')).status, 400);
+    assert.strictEqual((await call('POST', '/api/practice-sets', { name: 'dup', ids: [a] })).status, 201);
+    const dup = await call('POST', '/api/practice-sets', { name: 'dup', ids: [a] });
+    assert.strictEqual(dup.status, 409);
+    assert.deepStrictEqual(dup.body, { error: 'EXISTS' });
+    assert.strictEqual((await call('POST', '/api/practice-sets', { name: 'dup', ids: [a], overwrite: true })).status, 201);
+  } finally {
+    await app.close();
+  }
+});

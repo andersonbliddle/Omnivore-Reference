@@ -2,6 +2,7 @@ const RULES = {
   timerDuration: (v) => Number.isInteger(v) && v >= 5 && v <= 3600,
   sessionLength: (v) => Number.isInteger(v) && v >= 1 && v <= 1000,
   useRegex: (v) => typeof v === 'boolean',
+  currentPracticeSet: (v) => v === null || (Number.isInteger(v) && v > 0),
   iconSize: (v) => v === 'small' || v === 'medium' || v === 'large',
 };
 

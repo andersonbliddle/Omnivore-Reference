@@ -9,7 +9,14 @@ const { listCollections, createCollections, setEnabled, updateTags } = require('
 const { listImages, firstImageId, getImageFile, pickSessionImages } = require('./images');
 const { createThumbnailer } = require('./thumbnails');
 const auth = require('./auth');
-const { validateTagName } = require('../shared/filters');
+const {
+  listPracticeSets,
+  savePracticeSet,
+  updatePracticeSet,
+  deletePracticeSet,
+  loadPracticeSet,
+} = require('./practiceSets');
+const { validateTagName, validatePracticeSetName } = require('../shared/filters');
 
 const PUBLIC = new Set(['/api/health', '/api/login', '/api/session', '/api/logout']);
 const COOKIE = 'omnivore_session';
@@ -194,6 +201,52 @@ function buildApp(opts = {}) {
     const v = validateTagName(tag);
     if (!v.ok) return reply.code(400).send({ error: v.error });
     return updateTags(app.db, ids, v.name, action);
+  });
+
+  function validIds(ids) {
+    return (
+      Array.isArray(ids) && ids.length > 0 && ids.every((n) => Number.isInteger(n) && n > 0)
+    );
+  }
+  const BAD_IDS = { error: 'ids must be a non-empty array of positive integers' };
+
+  app.get('/api/practice-sets', async () => ({ practiceSets: listPracticeSets(app.db) }));
+
+  app.post('/api/practice-sets', async (req, reply) => {
+    const { name, ids, overwrite } = req.body || {};
+    const v = validatePracticeSetName(name);
+    if (!v.ok) return reply.code(400).send({ error: v.error });
+    if (!validIds(ids)) return reply.code(400).send(BAD_IDS);
+    const result = savePracticeSet(app.db, v.name, ids, overwrite);
+    if (result.error === 'EXISTS') return reply.code(409).send({ error: 'EXISTS' });
+    return reply.code(201).send(result);
+  });
+
+  app.put('/api/practice-sets/:id', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    const ids = req.body && req.body.ids;
+    if (!validIds(ids)) return reply.code(400).send(BAD_IDS);
+    const result = updatePracticeSet(app.db, id, ids);
+    if (!result) return reply.code(404).send({ error: 'practice set not found' });
+    return result;
+  });
+
+  app.delete('/api/practice-sets/:id', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    if (!deletePracticeSet(app.db, id)) {
+      return reply.code(404).send({ error: 'practice set not found' });
+    }
+    return { ok: true };
+  });
+
+  app.post('/api/practice-sets/:id/load', async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (!id) return reply.code(400).send({ error: 'bad id' });
+    const result = loadPracticeSet(app.db, id);
+    if (!result) return reply.code(404).send({ error: 'practice set not found' });
+    return result;
   });
 
   app.get('/api/prefs', async () => ({ prefs: getPrefs(app.db) }));

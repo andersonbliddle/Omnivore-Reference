@@ -39,3 +39,11 @@ test('prefs: validatePrefsPatch accepts boolean useRegex and rejects non-boolean
   assert.deepStrictEqual(validatePrefsPatch({ useRegex: false }), { ok: true, patch: { useRegex: false } });
   for (const v of [1, 'true', null]) assert.strictEqual(validatePrefsPatch({ useRegex: v }).ok, false);
 });
+
+test('prefs: validatePrefsPatch accepts null or positive int currentPracticeSet', () => {
+  assert.deepStrictEqual(validatePrefsPatch({ currentPracticeSet: null }), { ok: true, patch: { currentPracticeSet: null } });
+  assert.deepStrictEqual(validatePrefsPatch({ currentPracticeSet: 3 }), { ok: true, patch: { currentPracticeSet: 3 } });
+  for (const v of [0, -1, 1.5, '2', undefined]) {
+    assert.strictEqual(validatePrefsPatch({ currentPracticeSet: v }).ok, false);
+  }
+});
