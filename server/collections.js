@@ -136,4 +136,34 @@ function updateTags(db, ids, tag, action) {
   })();
 }
 
-module.exports = { listCollections, createCollections, setEnabled, updateTags };
+function reorderCollections(db, ids) {
+  const existing = db.prepare('SELECT id FROM collections').all().map((r) => r.id);
+  const set = new Set(ids);
+  if (ids.length !== existing.length || set.size !== ids.length || !existing.every((id) => set.has(id))) {
+    return false;
+  }
+  db.transaction(() => {
+    const stmt = db.prepare('UPDATE collections SET position = ? WHERE id = ?');
+    ids.forEach((id, index) => stmt.run(index, id));
+  })();
+  return true;
+}
+
+function deleteCollections(db, ids) {
+  return db.transaction(() => {
+    const del = db.prepare('DELETE FROM collections WHERE id = ?');
+    let deleted = 0;
+    for (const id of ids) deleted += del.run(id).changes;
+    db.prepare('DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM collection_tags)').run();
+    return { deleted };
+  })();
+}
+
+module.exports = {
+  listCollections,
+  createCollections,
+  setEnabled,
+  updateTags,
+  reorderCollections,
+  deleteCollections,
+};

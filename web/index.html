@@ -41,6 +41,9 @@
 <button id="deselect-filtered" type="button">Deselect filtered</button>
 <button id="mass-add-tag" type="button" disabled>Add tag to selected</button>
 <button id="mass-remove-tag" type="button" disabled>Remove tag from selected</button>
+<button id="reorder" type="button">Reorder</button>
+<button id="rescan-all" type="button">Rescan all</button>
+<button id="delete-selected" type="button" disabled>Delete selected</button>
 <span class="toolbar-gap"></span>
 <button type="button" class="icon-size-btn" data-size="small">Small</button>
 <button type="button" class="icon-size-btn" data-size="medium">Medium</button>
@@ -82,6 +85,7 @@
 <div id="tag-menu-tags"></div>
 <input id="tag-menu-input" maxlength="20" placeholder="Add new tag...">
 <button id="tag-menu-add" type="button">Add</button>
+<button id="tag-menu-rescan" type="button">Rescan</button>
 <button id="tag-menu-close" type="button">Close</button>
 <p id="tag-menu-error"></p>
 </div>
@@ -133,6 +137,7 @@
 </div>
 </div>
 <script src="/shared/filters.js"></script>
+<script src="/shared/order.js"></script>
 <script src="/shared/session.js"></script>
 <script src="/shared/settings.js"></script>
 <script src="/app.js"></script>

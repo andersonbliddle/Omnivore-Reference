@@ -146,6 +146,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const massTagTags = document.getElementById('mass-tag-tags');
   const massTagError = document.getElementById('mass-tag-error');
   let tagMenuId = null;
+  let reorderMode = false;
+  const reorderBtn = document.getElementById('reorder');
+  const rescanAllBtn = document.getElementById('rescan-all');
+  const deleteBtn = document.getElementById('delete-selected');
+  const tagMenuRescan = document.getElementById('tag-menu-rescan');
   let massMode = null;
 
   function filtered() {
@@ -160,6 +165,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const any = collectionList.some((c) => c.enabled);
     massAddBtn.disabled = !any;
     massRemoveBtn.disabled = !any;
+    const n = enabledIds().length;
+    deleteBtn.textContent = n > 0 ? `Delete selected (${n})` : 'Delete selected';
+    deleteBtn.disabled = n === 0;
     updateSetButtons();
   }
 
@@ -196,7 +204,21 @@ document.addEventListener('DOMContentLoaded', () => {
     regexBtn.classList.toggle('active', useRegex);
   }
 
+  function setReorderMode(on) {
+    reorderMode = on;
+    reorderBtn.textContent = on ? 'Done' : 'Reorder';
+    reorderBtn.classList.toggle('active', on);
+    grid.classList.toggle('active', on);
+  }
+
+  reorderBtn.addEventListener('click', () => {
+    setReorderMode(!reorderMode);
+    renderCollections();
+  });
+
   function refreshFilters() {
+    if (filtersActive() && reorderMode) setReorderMode(false);
+    reorderBtn.disabled = filtersActive();
     renderCollections();
     renderTagFilters();
   }
@@ -345,6 +367,21 @@ document.addEventListener('DOMContentLoaded', () => {
     massTag.hidden = true;
   });
 
+  async function dropOn(fromId, toId) {
+    const current = collectionList.map((c) => c.id);
+    const next = OmnivoreOrder.moveId(current, fromId, toId);
+    if (next.every((id, i) => id === current[i])) return;
+    const byId = new Map(collectionList.map((c) => [c.id, c]));
+    collectionList = next.map((id) => byId.get(id));
+    renderCollections();
+    try {
+      await sendJson('PUT', '/api/collections/order', { ids: next });
+    } catch (err) {
+      status.textContent = `Failed to save order: ${err.message}`;
+      await loadCollections();
+    }
+  }
+
   function renderCollections() {
     grid.replaceChildren();
     updateMassButtons();
@@ -385,9 +422,26 @@ document.addEventListener('DOMContentLoaded', () => {
       tile.append(img, name, count, tagsRow);
       tile.addEventListener('contextmenu', (e) => {
         e.preventDefault();
+        if (reorderMode) return;
         openTagMenu(c, e.clientX, e.clientY);
       });
+      if (reorderMode) {
+        tile.draggable = true;
+        tile.dataset.id = c.id;
+        tile.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', String(c.id));
+          e.dataTransfer.effectAllowed = 'move';
+          tile.classList.add('dragging');
+        });
+        tile.addEventListener('dragend', () => tile.classList.remove('dragging'));
+        tile.addEventListener('dragover', (e) => e.preventDefault());
+        tile.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropOn(Number(e.dataTransfer.getData('text/plain')), c.id);
+        });
+      }
       tile.addEventListener('click', async () => {
+        if (reorderMode) return;
         const next = !c.enabled;
         c.enabled = next;
         tile.classList.toggle('active', next);
@@ -404,6 +458,64 @@ document.addEventListener('DOMContentLoaded', () => {
       grid.appendChild(tile);
     }
   }
+
+  deleteBtn.addEventListener('click', async () => {
+    const chosen = collectionList.filter((c) => c.enabled);
+    const n = chosen.length;
+    if (n === 0) return;
+    const lines = chosen.slice(0, 10).map((c) => c.name);
+    if (n > 10) lines.push(`…and ${n - 10} more`);
+    const first = await confirmDialog(`Delete ${countText(n)}?\n\n${lines.join('\n')}`, 'Delete');
+    if (!first) return;
+    const second = await confirmDialog(
+      `Permanently delete ${countText(n)}? Their tags and practice set memberships are removed. This cannot be undone.`,
+      'Delete permanently',
+      true
+    );
+    if (!second) return;
+    try {
+      await postJson('/api/collections/delete', { ids: enabledIds() });
+      await loadCollections();
+      await loadPracticeSets();
+      status.textContent = `Deleted ${countText(n)}`;
+    } catch (err) {
+      status.textContent = `Delete failed: ${err.message}`;
+    }
+  });
+
+  rescanAllBtn.addEventListener('click', async () => {
+    rescanAllBtn.disabled = true;
+    status.textContent = 'Rescanning…';
+    try {
+      const { results } = await postJson('/api/rescan', {});
+      const names = new Map(collectionList.map((c) => [c.id, c.name]));
+      await loadCollections();
+      const failed = results.filter((r) => r.error);
+      let msg = `Rescanned ${countText(results.length)}`;
+      if (failed.length > 0) {
+        msg += `; failed: ${failed.map((r) => `${names.get(r.id) || r.id} (${r.error})`).join(', ')}`;
+      }
+      status.textContent = msg;
+    } catch (err) {
+      status.textContent = `Rescan failed: ${err.message}`;
+    } finally {
+      rescanAllBtn.disabled = false;
+    }
+  });
+
+  tagMenuRescan.addEventListener('click', async () => {
+    const id = tagMenuId;
+    if (id === null) return;
+    const c = collectionList.find((x) => x.id === id);
+    tagMenuError.textContent = '';
+    try {
+      const res = await postJson(`/api/collections/${id}/rescan`, {});
+      await loadCollections();
+      status.textContent = `Rescanned "${c ? c.name : id}": ${res.imageCount} images`;
+    } catch (err) {
+      tagMenuError.textContent = err.message;
+    }
+  });
 
   async function loadCollections() {
     try {
@@ -886,6 +998,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loginForm.hidden = true;
     appEl.hidden = false;
     checkHealth();
+    reorderBtn.disabled = filtersActive();
     loadPrefs().then(loadPracticeSets).then(loadCollections);
   }
 

@@ -3,8 +3,16 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { openDb } = require('../server/db');
-const { listCollections, createCollections, setEnabled, updateTags } = require('../server/collections');
+const { openDb, replaceCollectionImages } = require('../server/db');
+const { savePracticeSet } = require('../server/practiceSets');
+const {
+  listCollections,
+  createCollections,
+  setEnabled,
+  updateTags,
+  reorderCollections,
+  deleteCollections,
+} = require('../server/collections');
 
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'omnivore-col-'));
@@ -165,3 +173,49 @@ test('collections: updateTags remove unlinks and prunes unused tags', () => {
     db.close();
   }
 });
+
+function seedThree(db) {
+  const ins = db.prepare('INSERT INTO collections (name, path, position, created_at) VALUES (?, ?, ?, 1)');
+  return ['a', 'b', 'c'].map((n, i) => Number(ins.run(n, n, i).lastInsertRowid));
+}
+
+test('collections: reorderCollections sets positions in given order', async () =>
+  withEnv(async (db) => {
+    const [a, b, c] = seedThree(db);
+    assert.strictEqual(reorderCollections(db, [c, a, b]), true);
+    assert.deepStrictEqual(
+      listCollections(db).map((x) => [x.id, x.position]),
+      [[c, 0], [a, 1], [b, 2]]
+    );
+  }));
+
+test('collections: reorderCollections rejects missing, extra and duplicate ids', async () =>
+  withEnv(async (db) => {
+    const [a, b, c] = seedThree(db);
+    assert.strictEqual(reorderCollections(db, [a, b]), false);
+    assert.strictEqual(reorderCollections(db, [a, b, c, 999]), false);
+    assert.strictEqual(reorderCollections(db, [a, a, b]), false);
+    assert.strictEqual(reorderCollections(db, [a, b, 999]), false);
+    assert.deepStrictEqual(listCollections(db).map((x) => x.id), [a, b, c]);
+  }));
+
+test('collections: deleteCollections removes rows, images, set links and unused tags, skips unknown ids', async () =>
+  withEnv(async (db) => {
+    const [a, b, c] = seedThree(db);
+    replaceCollectionImages(db, a, [{ relPath: 'x.jpg', mtimeMs: 1, size: 1 }]);
+    updateTags(db, [a], 'gone', 'add');
+    updateTags(db, [a, b], 'kept', 'add');
+    const set = savePracticeSet(db, 'set', [a, b, c], false);
+    const res = deleteCollections(db, [a, 999]);
+    assert.deepStrictEqual(res, { deleted: 1 });
+    assert.deepStrictEqual(listCollections(db).map((x) => x.id), [b, c]);
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM images WHERE collection_id = ?').get(a).n, 0);
+    assert.strictEqual(
+      db.prepare('SELECT COUNT(*) AS n FROM practice_set_collections WHERE practice_set_id = ?').get(set.id).n,
+      2
+    );
+    assert.deepStrictEqual(
+      db.prepare('SELECT name FROM tags ORDER BY name').all().map((r) => r.name),
+      ['kept']
+    );
+  }));

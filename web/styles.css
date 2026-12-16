@@ -5,7 +5,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 ul { list-style: none; padding: 0; }
 #toolbar { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
 .toolbar-gap { flex: 1; }
-.icon-size-btn.active { background: #1f6feb; border-color: #1f6feb; }
+.icon-size-btn.active, #reorder.active { background: #1f6feb; border-color: #1f6feb; }
 #grid { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .tile { box-sizing: border-box; background: #252526; border: 2px solid transparent; border-radius: 4px; padding: 4px; cursor: pointer; overflow: hidden; }
 .tile img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
@@ -57,3 +57,6 @@ ul { list-style: none; padding: 0; }
 button.danger { background: #ff4757; border-color: #ff4757; color: #fff; }
 #practice-sets { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; }
 #save-set-error { color: #f88; min-height: 1.2em; }
+#confirm-message { white-space: pre-line; }
+#grid.active .tile { cursor: grab; }
+.tile.dragging { opacity: .5; }

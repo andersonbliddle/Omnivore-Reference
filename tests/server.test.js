@@ -589,6 +589,42 @@ test('server: POST /api/collections/enabled sets many', async () => {
   }
 });
 
+test('server: PUT /api/collections/order reorders and 409s on mismatched ids', async () => {
+  const { db, a, b } = seedDb();
+  const app = buildApp({ auth: false, db });
+  try {
+    let res = await app.inject({ method: 'PUT', url: '/api/collections/order', ...json({ ids: [b, a] }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { ok: true });
+    res = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.deepStrictEqual(JSON.parse(res.body).collections.map((c) => c.id), [b, a]);
+    res = await app.inject({ method: 'PUT', url: '/api/collections/order', ...json({ ids: [a] }) });
+    assert.strictEqual(res.statusCode, 409);
+    res = await app.inject({ method: 'PUT', url: '/api/collections/order', ...json({ ids: [] }) });
+    assert.strictEqual(res.statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});
+
+test('server: POST /api/collections/delete deletes and 400s on bad ids', async () => {
+  const { db, a, b } = seedDb();
+  const app = buildApp({ auth: false, db });
+  try {
+    let res = await app.inject({ method: 'POST', url: '/api/collections/delete', ...json({ ids: [a, 999] }) });
+    assert.strictEqual(res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { deleted: 1 });
+    res = await app.inject({ method: 'GET', url: '/api/collections' });
+    assert.deepStrictEqual(JSON.parse(res.body).collections.map((c) => c.id), [b]);
+    for (const bad of [{ ids: [] }, { ids: 'x' }, { ids: [0] }, {}]) {
+      res = await app.inject({ method: 'POST', url: '/api/collections/delete', ...json(bad) });
+      assert.strictEqual(res.statusCode, 400);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test('server: PATCH /api/prefs validates and persists', async () => {
   const app = buildApp({ auth: false });
   try {

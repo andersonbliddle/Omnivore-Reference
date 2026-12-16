@@ -5,7 +5,14 @@ const Fastify = require('fastify');
 const { openDb, getPrefs, setPref } = require('./db');
 const { validatePrefsPatch } = require('./prefs');
 const { rescanCollection, rescanAll, listFolder } = require('./library');
-const { listCollections, createCollections, setEnabled, updateTags } = require('./collections');
+const {
+  listCollections,
+  createCollections,
+  setEnabled,
+  updateTags,
+  reorderCollections,
+  deleteCollections,
+} = require('./collections');
 const { listImages, firstImageId, getImageFile, pickSessionImages } = require('./images');
 const { createThumbnailer } = require('./thumbnails');
 const auth = require('./auth');
@@ -209,6 +216,21 @@ function buildApp(opts = {}) {
     );
   }
   const BAD_IDS = { error: 'ids must be a non-empty array of positive integers' };
+
+  app.put('/api/collections/order', async (req, reply) => {
+    const ids = req.body && req.body.ids;
+    if (!validIds(ids)) return reply.code(400).send(BAD_IDS);
+    if (!reorderCollections(app.db, ids)) {
+      return reply.code(409).send({ error: 'ids must list every collection exactly once' });
+    }
+    return { ok: true };
+  });
+
+  app.post('/api/collections/delete', async (req, reply) => {
+    const ids = req.body && req.body.ids;
+    if (!validIds(ids)) return reply.code(400).send(BAD_IDS);
+    return deleteCollections(app.db, ids);
+  });
 
   app.get('/api/practice-sets', async () => ({ practiceSets: listPracticeSets(app.db) }));
 
