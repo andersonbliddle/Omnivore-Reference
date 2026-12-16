@@ -790,6 +790,17 @@ document.addEventListener('DOMContentLoaded', () => {
   let paused = false;
   let sessionTimer = null;
   let timerDuration = 60;
+  let view = OmnivoreZoom.resetView();
+  let drag = null;
+
+  function applyView() {
+    sessionImage.style.transform = OmnivoreZoom.transformFor(view);
+  }
+
+  function centreOffset(e) {
+    const r = sessionEl.getBoundingClientRect();
+    return [e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)];
+  }
 
   function renderCountdown() {
     countdownEl.textContent = OmnivoreSession.formatTime(remaining);
@@ -813,6 +824,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     sessionEl.hidden = true;
     sessionImage.removeAttribute('src');
+    drag = null;
+    sessionImage.classList.remove('dragging');
     appEl.hidden = false;
   }
 
@@ -857,6 +870,8 @@ document.addEventListener('DOMContentLoaded', () => {
       pauseBtn.textContent = 'Pause';
       appEl.hidden = true;
       sessionEl.hidden = false;
+      view = OmnivoreZoom.resetView();
+      applyView();
       showImage();
       clearInterval(sessionTimer);
       sessionTimer = setInterval(tick, 1000);
@@ -876,6 +891,38 @@ document.addEventListener('DOMContentLoaded', () => {
   fullscreenBtn.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => {});
+  });
+
+  sessionImage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    view = OmnivoreZoom.wheelZoom(view, e.deltaY, ...centreOffset(e));
+    applyView();
+  }, { passive: false });
+  sessionImage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    sessionImage.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    sessionImage.classList.add('dragging');
+  });
+  sessionImage.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    view = OmnivoreZoom.panBy(view, e.clientX - drag.x, e.clientY - drag.y);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    applyView();
+  });
+  function endDrag(e) {
+    if (drag && e.pointerId === drag.id) {
+      drag = null;
+      sessionImage.classList.remove('dragging');
+    }
+  }
+  sessionImage.addEventListener('pointerup', endDrag);
+  sessionImage.addEventListener('pointercancel', endDrag);
+  sessionImage.addEventListener('dblclick', () => {
+    view = OmnivoreZoom.resetView();
+    applyView();
   });
 
   function updateSelection() {

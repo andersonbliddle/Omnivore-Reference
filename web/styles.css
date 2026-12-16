@@ -21,7 +21,8 @@ ul { list-style: none; padding: 0; }
 #session-message { color: #f5c542; }
 #session[hidden] { display: none; }
 #session { position: fixed; inset: 0; background: #000; z-index: 10; }
-#session-image { width: 100%; height: 100%; object-fit: contain; }
+#session-image { width: 100%; height: 100%; object-fit: contain; touch-action: none; cursor: grab; user-select: none; -webkit-user-drag: none; }
+#session-image.dragging { cursor: grabbing; }
 #countdown { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); font-size: 3rem; font-weight: bold; text-shadow: 0 0 6px #000; }
 #session-controls { position: absolute; bottom: 0; left: 0; right: 0; display: flex; gap: 0.75rem; justify-content: center; align-items: center; padding: 0.75rem; background: rgba(0, 0, 0, 0.6); }
 .warning { color: #f5c542; }

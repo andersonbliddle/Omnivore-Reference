@@ -29,6 +29,7 @@ module.exports = [
         OmnivoreOrder: 'readonly',
         OmnivoreSession: 'readonly',
         OmnivoreSettings: 'readonly',
+        OmnivoreZoom: 'readonly',
       },
     },
   },
