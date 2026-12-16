@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { getEnabledImages, shuffle, pickSessionImages, formatTime, timerLevel } = require('../shared/session');
+const { selectionSummary, getEnabledImages, shuffle, pickSessionImages, formatTime, timerLevel } = require('../shared/session');
 
 function lcg(seed) {
   let s = seed;
@@ -50,4 +50,15 @@ test('timerLevel: danger at 10, warning at 30, none at 31', () => {
   assert.strictEqual(timerLevel(11), 'warning');
   assert.strictEqual(timerLevel(30), 'warning');
   assert.strictEqual(timerLevel(31), '');
+});
+
+test('session: selectionSummary counts enabled collections, images and minutes', () => {
+  const cols = [
+    { enabled: true, imageCount: 10 },
+    { enabled: false, imageCount: 99 },
+    { enabled: true, imageCount: 5 },
+    { imageCount: 7 },
+  ];
+  assert.deepStrictEqual(selectionSummary(cols, 60, 10), { collections: 2, images: 15, minutes: 10 });
+  assert.deepStrictEqual(selectionSummary([], 30, 5), { collections: 0, images: 0, minutes: 3 });
 });

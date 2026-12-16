@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fetch('/api/health')
       .then((res) => res.json())
       .then((data) => {
-        status.textContent = data.ok === true ? 'Server OK' : 'Server error';
+        status.textContent = data.ok === true ? '' : 'Server error';
       })
       .catch(() => {
         status.textContent = 'Server unreachable';
@@ -169,6 +169,27 @@ document.addEventListener('DOMContentLoaded', () => {
     deleteBtn.textContent = n > 0 ? `Delete selected (${n})` : 'Delete selected';
     deleteBtn.disabled = n === 0;
     updateSetButtons();
+    renderSummary();
+  }
+
+  function renderSummary() {
+    const sum = OmnivoreSession.selectionSummary(collectionList, Number(timerInput.value), Number(lengthInput.value));
+    document.getElementById('summary-main').textContent =
+      `${sum.collections} collections · ${sum.images.toLocaleString()} images`;
+    document.getElementById('summary-sub').textContent =
+      `${lengthInput.value} images × ${OmnivoreSession.formatTime(Number(timerInput.value))} ≈ ${sum.minutes} min`;
+  }
+
+  function syncQuickButtons() {
+    document.querySelectorAll('[data-timer]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.timer === String(timerInput.value)));
+    document.querySelectorAll('[data-session]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.session === String(lengthInput.value)));
+  }
+
+  function afterInputChange() {
+    syncQuickButtons();
+    renderSummary();
   }
 
   function renderTagFilters() {
@@ -183,24 +204,21 @@ document.addEventListener('DOMContentLoaded', () => {
       tagFiltersEl.appendChild(span);
     }
     for (const t of all) {
-      const el = document.createElement('span');
+      const el = document.createElement('button');
+      el.type = 'button';
       el.className =
         'filter-tag' + (includeTags.has(t) ? ' active' : '') + (excludeTags.has(t) ? ' excluded' : '');
-      el.textContent = t;
+      el.textContent = (includeTags.has(t) ? '+ ' : excludeTags.has(t) ? '− ' : '') + t;
       el.addEventListener('click', () => {
-        excludeTags.delete(t);
-        if (!includeTags.delete(t)) includeTags.add(t);
-        refreshFilters();
-      });
-      el.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        includeTags.delete(t);
-        if (!excludeTags.delete(t)) excludeTags.add(t);
+        const next = OmnivoreFilters.cycleTag([...includeTags], [...excludeTags], t);
+        includeTags.clear();
+        next.includeTags.forEach((x) => includeTags.add(x));
+        excludeTags.clear();
+        next.excludeTags.forEach((x) => excludeTags.add(x));
         refreshFilters();
       });
       tagFiltersEl.appendChild(el);
     }
-    clearBtn.textContent = filtersActive() ? 'Clear All Filters' : 'Clear Filters';
     regexBtn.classList.toggle('active', useRegex);
   }
 
@@ -310,10 +328,44 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key !== 'Escape') return;
     if (!tagMenu.hidden) closeTagMenu();
     if (!massTag.hidden) massTag.hidden = true;
+    if (!setMenu.hidden) setMenu.hidden = true;
   });
   document.addEventListener('mousedown', (e) => {
     if (!tagMenu.hidden && !tagMenu.contains(e.target)) closeTagMenu();
+    if (!setMenu.hidden && !setMenu.contains(e.target) && e.target !== setMenuBtn) setMenu.hidden = true;
   });
+
+  const setMenu = document.getElementById('set-menu');
+  const setMenuBtn = document.getElementById('set-menu-btn');
+  setMenuBtn.addEventListener('click', () => {
+    setMenu.hidden = !setMenu.hidden;
+  });
+  setMenu.addEventListener('click', (e) => {
+    if (e.target.closest('button')) setMenu.hidden = true;
+  });
+
+  // Modes
+  function setMode(mode) {
+    if (mode !== 'library') {
+      if (reorderMode) {
+        setReorderMode(false);
+        renderCollections();
+      }
+      browser.hidden = true;
+      closeTagMenu();
+    }
+    document.body.dataset.mode = mode;
+    document.querySelectorAll('#mode-tabs a').forEach((a) => {
+      const on = a.dataset.mode === mode;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+  function modeFromHash() {
+    setMode(location.hash === '#library' ? 'library' : 'practice');
+  }
+  window.addEventListener('hashchange', modeFromHash);
 
   function openMassTag(mode) {
     massMode = mode;
@@ -386,6 +438,7 @@ document.addEventListener('DOMContentLoaded', () => {
     grid.replaceChildren();
     updateMassButtons();
     const visible = filtered();
+    document.getElementById('shown-count').textContent = `showing ${visible.length} of ${collectionList.length}`;
     if (collectionList.length === 0) {
       const p = document.createElement('p');
       p.textContent = 'No collections yet';
@@ -421,6 +474,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       tile.append(img, name, count, tagsRow);
       tile.addEventListener('contextmenu', (e) => {
+        if (document.body.dataset.mode !== 'library') return;
         e.preventDefault();
         if (reorderMode) return;
         openTagMenu(c, e.clientX, e.clientY);
@@ -543,10 +597,8 @@ document.addEventListener('DOMContentLoaded', () => {
       status.textContent = `Failed to update collections: ${err.message}`;
     }
   }
-  document.getElementById('select-all').addEventListener('click', () => setAllEnabled(true));
-  document.getElementById('deselect-all').addEventListener('click', () => setAllEnabled(false));
-  document.getElementById('select-filtered').addEventListener('click', () => setAllEnabled(true, filtered()));
-  document.getElementById('deselect-filtered').addEventListener('click', () => setAllEnabled(false, filtered()));
+  document.getElementById('select-shown').addEventListener('click', () => setAllEnabled(true, filtered()));
+  document.getElementById('select-none').addEventListener('click', () => setAllEnabled(false));
 
   function savePref(patch) {
     return patchJson('/api/prefs', patch).catch((err) => {
@@ -574,18 +626,28 @@ document.addEventListener('DOMContentLoaded', () => {
     input.value = v;
     return v;
   }
-  timerInput.addEventListener('change', () => savePref({ timerDuration: clampInput(timerInput) }));
-  lengthInput.addEventListener('change', () => savePref({ sessionLength: clampInput(lengthInput) }));
+  timerInput.addEventListener('change', () => {
+    savePref({ timerDuration: clampInput(timerInput) });
+    afterInputChange();
+  });
+  lengthInput.addEventListener('change', () => {
+    savePref({ sessionLength: clampInput(lengthInput) });
+    afterInputChange();
+  });
+  timerInput.addEventListener('input', afterInputChange);
+  lengthInput.addEventListener('input', afterInputChange);
   document.querySelectorAll('[data-timer]').forEach((b) =>
     b.addEventListener('click', () => {
       timerInput.value = b.dataset.timer;
       savePref({ timerDuration: clampInput(timerInput) });
+      afterInputChange();
     })
   );
   document.querySelectorAll('[data-session]').forEach((b) =>
     b.addEventListener('click', () => {
       lengthInput.value = b.dataset.session;
       savePref({ sessionLength: clampInput(lengthInput) });
+      afterInputChange();
     })
   );
 
@@ -778,6 +840,7 @@ document.addEventListener('DOMContentLoaded', () => {
       useRegex = prefs.useRegex === true;
       regexBtn.classList.toggle('active', useRegex);
       currentSetId = prefs.currentPracticeSet ?? null;
+      syncQuickButtons();
     } catch (err) {
       status.textContent = `Failed to load settings: ${err.message}`;
     }
@@ -1045,6 +1108,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loginForm.hidden = true;
     appEl.hidden = false;
     checkHealth();
+    modeFromHash();
     reorderBtn.disabled = filtersActive();
     loadPrefs().then(loadPracticeSets).then(loadCollections);
   }

@@ -7,79 +7,116 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<h1>Omnivore Reference</h1>
 <form id="login" hidden>
+<h1>Omnivore Reference</h1>
 <input id="login-password" type="password" autocomplete="current-password" placeholder="Password">
 <button type="submit">Log in</button>
 <p id="login-error"></p>
 </form>
 <main id="app" hidden>
+<header id="topbar">
+<span class="brand">Omnivore Reference</span>
+<nav id="mode-tabs" aria-label="Mode">
+<a href="#practice" data-mode="practice">Practice</a>
+<a href="#library" data-mode="library">Library</a>
+</nav>
+<span class="spacer"></span>
 <button id="logout" type="button">Log out</button>
-<p id="status">Checking server…</p>
-<section>
-<h2>Collections</h2>
-<button id="add-folders" type="button">Add folders…</button>
-<div id="practice-sets">
+</header>
+<p id="status"></p>
+<section id="session-setup" data-only="practice">
+<div class="bar-group" id="set-group">
+<span class="bar-label">Practice set</span>
+<div class="bar-row">
 <select id="practice-set-select">
 <option value="">Select Practice Set...</option>
 </select>
+<button id="set-menu-btn" type="button" aria-label="Practice set actions">⋯</button>
+</div>
+<div id="set-menu" hidden>
 <button id="save-set" type="button" disabled>Save as set…</button>
 <button id="update-set" type="button" disabled>Update</button>
 <button id="delete-set" type="button" disabled>Delete</button>
 </div>
-<div id="filters">
-<input id="text-filter" type="text" maxlength="50" placeholder="Search by name...">
-<button id="regex-toggle" type="button">Regex</button>
-<span class="filter-hint">Click: include · Right-click: exclude</span>
-<div id="tag-filters"></div>
-<button id="clear-filters" type="button">Clear Filters</button>
 </div>
-<div id="toolbar">
-<button id="select-all" type="button">Select all</button>
-<button id="deselect-all" type="button">Deselect all</button>
-<button id="select-filtered" type="button">Select filtered</button>
-<button id="deselect-filtered" type="button">Deselect filtered</button>
-<button id="mass-add-tag" type="button" disabled>Add tag to selected</button>
-<button id="mass-remove-tag" type="button" disabled>Remove tag from selected</button>
-<button id="reorder" type="button">Reorder</button>
-<button id="rescan-all" type="button">Rescan all</button>
-<button id="delete-selected" type="button" disabled>Delete selected</button>
-<span class="toolbar-gap"></span>
-<button type="button" class="icon-size-btn" data-size="small">Small</button>
-<button type="button" class="icon-size-btn" data-size="medium">Medium</button>
-<button type="button" class="icon-size-btn" data-size="large">Large</button>
-</div>
-<div id="grid" class="size-medium"></div>
-</section>
-<section id="session-setup">
-<h2>Session</h2>
-<div class="control-group">
-<label for="timer-duration">Timer (seconds):</label>
-<input type="number" id="timer-duration" min="5" max="3600" value="60">
-<span class="quick-buttons">
+<div class="bar-group">
+<span class="bar-label">Time per image</span>
+<div class="bar-row">
 <button type="button" class="quick-btn" data-timer="30">30s</button>
 <button type="button" class="quick-btn" data-timer="60">1m</button>
 <button type="button" class="quick-btn" data-timer="120">2m</button>
 <button type="button" class="quick-btn" data-timer="300">5m</button>
 <button type="button" class="quick-btn" data-timer="600">10m</button>
-</span>
+<input type="number" id="timer-duration" aria-label="Seconds per image" min="5" max="3600" value="60">
+<span>s</span>
 </div>
-<div class="control-group">
-<label for="session-length">Images per session:</label>
-<input type="number" id="session-length" min="1" max="1000" value="10">
-<span class="quick-buttons">
+</div>
+<div class="bar-group">
+<span class="bar-label">Images</span>
+<div class="bar-row">
 <button type="button" class="quick-btn" data-session="5">5</button>
 <button type="button" class="quick-btn" data-session="10">10</button>
 <button type="button" class="quick-btn" data-session="20">20</button>
 <button type="button" class="quick-btn" data-session="50">50</button>
 <button type="button" class="quick-btn" data-session="100">100</button>
-</span>
+<input type="number" id="session-length" aria-label="Images per session" min="1" max="1000" value="10">
 </div>
-<div class="control-group">
-<button id="start-session" type="button">Start Session</button>
+</div>
+<span class="spacer"></span>
+<div id="session-summary"><div id="summary-main"></div><div id="summary-sub"></div></div>
+<button id="start-session" type="button">Start session</button>
 <span id="session-message"></span>
-</div>
 </section>
+<div id="workspace">
+<aside id="find">
+<span class="bar-label">Find</span>
+<div class="find-row">
+<input id="text-filter" type="text" maxlength="50" placeholder="Search by name">
+<button id="regex-toggle" type="button" title="Regular expression">.*</button>
+</div>
+<div class="find-row">
+<span>Tags</span>
+<button id="clear-filters" type="button">Clear</button>
+</div>
+<div id="tag-filters"></div>
+<p class="filter-hint">Tap a tag to include it, again to exclude it, a third time to clear.</p>
+</aside>
+<div id="collections-pane">
+<div id="grid-head">
+<h2>Collections</h2>
+<span id="shown-count"></span>
+<span class="spacer"></span>
+<span data-only="practice">Select <button id="select-shown" type="button">All shown</button> <button id="select-none" type="button">None</button></span>
+<span data-only="library">
+<button id="add-folders" type="button">Add folders…</button>
+<button id="mass-add-tag" type="button" disabled>Add tag to selected</button>
+<button id="mass-remove-tag" type="button" disabled>Remove tag from selected</button>
+<button id="reorder" type="button">Reorder</button>
+<button id="rescan-all" type="button">Rescan all</button>
+<button id="delete-selected" type="button" disabled>Delete selected</button>
+</span>
+<div id="icon-size" role="group" aria-label="Thumbnail size">
+<button type="button" class="icon-size-btn" data-size="small">S</button>
+<button type="button" class="icon-size-btn" data-size="medium">M</button>
+<button type="button" class="icon-size-btn" data-size="large">L</button>
+</div>
+</div>
+<div id="grid" class="size-medium"></div>
+<div id="browser" data-only="library" hidden>
+<div class="browser-head">
+<button id="browser-up" type="button">Up</button>
+<nav id="breadcrumb"></nav>
+</div>
+<ul id="folders"></ul>
+<p id="browser-status"></p>
+<div class="browser-foot">
+<span id="selected-count">0 selected</span>
+<button id="browser-add" type="button" disabled>Add selected</button>
+<button id="browser-close" type="button">Close</button>
+</div>
+</div>
+</div>
+</div>
 <div id="tag-menu" hidden>
 <h3 id="tag-menu-title"></h3>
 <div id="tag-menu-tags"></div>
@@ -109,19 +146,6 @@
 <p id="confirm-message"></p>
 <button id="confirm-ok" type="button"></button>
 <button id="confirm-cancel" type="button">Cancel</button>
-</div>
-<div id="browser" hidden>
-<div class="browser-head">
-<button id="browser-up" type="button">Up</button>
-<nav id="breadcrumb"></nav>
-</div>
-<ul id="folders"></ul>
-<p id="browser-status"></p>
-<div class="browser-foot">
-<span id="selected-count">0 selected</span>
-<button id="browser-add" type="button" disabled>Add selected</button>
-<button id="browser-close" type="button">Close</button>
-</div>
 </div>
 </main>
 <div id="session" hidden>

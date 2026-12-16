@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { filterCollections, collectTags, validateTagName, validatePracticeSetName } = require('../shared/filters');
+const { filterCollections, cycleTag, collectTags, validateTagName, validatePracticeSetName } = require('../shared/filters');
 
 const cols = [
   { name: 'Hands Study', tags: ['anatomy', 'hands'] },
@@ -80,4 +80,17 @@ test('validatePracticeSetName: rejects empty, over 30 chars, and other character
     ok: false,
     error: 'Practice set names can only contain letters, numbers, spaces, hyphens, and underscores',
   });
+});
+
+test('filters: cycleTag goes off → include → exclude → off without mutating input', () => {
+  const inc = ['a'];
+  const exc = ['b'];
+  const r1 = cycleTag(inc, exc, 'c');
+  assert.deepStrictEqual(r1, { includeTags: ['a', 'c'], excludeTags: ['b'] });
+  const r2 = cycleTag(r1.includeTags, r1.excludeTags, 'c');
+  assert.deepStrictEqual(r2, { includeTags: ['a'], excludeTags: ['b', 'c'] });
+  const r3 = cycleTag(r2.includeTags, r2.excludeTags, 'c');
+  assert.deepStrictEqual(r3, { includeTags: ['a'], excludeTags: ['b'] });
+  assert.deepStrictEqual(inc, ['a']);
+  assert.deepStrictEqual(exc, ['b']);
 });

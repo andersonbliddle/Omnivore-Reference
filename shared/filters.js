@@ -62,5 +62,17 @@
     return { ok: true, name };
   }
 
-  return { filterCollections, collectTags, validateTagName, validatePracticeSetName };
+  function cycleTag(includeTags, excludeTags, tag) {
+    const include = Array.from(includeTags);
+    const exclude = Array.from(excludeTags);
+    if (include.includes(tag)) {
+      return { includeTags: include.filter(t => t !== tag), excludeTags: [...exclude, tag] };
+    }
+    if (exclude.includes(tag)) {
+      return { includeTags: include, excludeTags: exclude.filter(t => t !== tag) };
+    }
+    return { includeTags: [...include, tag], excludeTags: exclude };
+  }
+
+  return { filterCollections, cycleTag, collectTags, validateTagName, validatePracticeSetName };
 });

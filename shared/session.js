@@ -30,5 +30,11 @@
     return '';
   }
 
-  return { getEnabledImages, shuffle, pickSessionImages, formatTime, timerLevel };
+  function selectionSummary(collections, timerSeconds, count) {
+    const enabled = collections.filter(c => c.enabled === true);
+    const images = enabled.reduce((sum, c) => sum + (c.imageCount || 0), 0);
+    return { collections: enabled.length, images, minutes: Math.round(timerSeconds * count / 60) };
+  }
+
+  return { selectionSummary, getEnabledImages, shuffle, pickSessionImages, formatTime, timerLevel };
 });
