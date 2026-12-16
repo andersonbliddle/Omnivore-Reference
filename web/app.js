@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
   }
 
-  const browser = document.getElementById('browser');
+  const browserBackdrop = document.getElementById('browser-backdrop');
   const breadcrumb = document.getElementById('breadcrumb');
   const foldersEl = document.getElementById('folders');
   const upBtn = document.getElementById('browser-up');
@@ -152,6 +152,34 @@ document.addEventListener('DOMContentLoaded', () => {
   const deleteBtn = document.getElementById('delete-selected');
   const tagMenuRescan = document.getElementById('tag-menu-rescan');
   let massMode = null;
+  const librarySelection = new Set();
+  const selectionBar = document.getElementById('selection-bar');
+  const libraryToolbar = document.getElementById('library-toolbar');
+  const selCount = document.getElementById('sel-count');
+  const reorderHint = document.getElementById('reorder-hint');
+  const rescanSelectedBtn = document.getElementById('rescan-selected');
+
+  function selectedIds() {
+    return collectionList.filter((c) => librarySelection.has(c.id)).map((c) => c.id);
+  }
+
+  function isLibrary() {
+    return document.body.dataset.mode === 'library';
+  }
+
+  function renderSelectionBar() {
+    const n = selectedIds().length;
+    const show = isLibrary() && !reorderMode && n > 0;
+    selectionBar.hidden = !show;
+    libraryToolbar.hidden = show;
+    selCount.textContent = `${n} selected`;
+    reorderHint.hidden = !reorderMode;
+  }
+
+  document.getElementById('clear-selection').addEventListener('click', () => {
+    librarySelection.clear();
+    renderCollections();
+  });
 
   function filtered() {
     return OmnivoreFilters.filterCollections(collectionList, { textFilter, useRegex, includeTags, excludeTags });
@@ -162,12 +190,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function updateMassButtons() {
-    const any = collectionList.some((c) => c.enabled);
-    massAddBtn.disabled = !any;
-    massRemoveBtn.disabled = !any;
-    const n = enabledIds().length;
-    deleteBtn.textContent = n > 0 ? `Delete selected (${n})` : 'Delete selected';
-    deleteBtn.disabled = n === 0;
     updateSetButtons();
     renderSummary();
   }
@@ -230,6 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   reorderBtn.addEventListener('click', () => {
+    librarySelection.clear();
     setReorderMode(!reorderMode);
     renderCollections();
   });
@@ -347,12 +370,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // Modes
   function setMode(mode) {
     if (mode !== 'library') {
-      if (reorderMode) {
-        setReorderMode(false);
-        renderCollections();
-      }
-      browser.hidden = true;
+      if (reorderMode) setReorderMode(false);
+      browserBackdrop.hidden = true;
       closeTagMenu();
+      librarySelection.clear();
+      massTag.hidden = true;
     }
     document.body.dataset.mode = mode;
     document.querySelectorAll('#mode-tabs a').forEach((a) => {
@@ -361,6 +383,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (on) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
+    // Tiles differ per mode (✓ box and ⋯ only in Library), so rebuild them;
+    // before the first load the list is empty and there is nothing to rebuild.
+    if (collectionList.length > 0) renderCollections();
+    else renderSelectionBar();
   }
   function modeFromHash() {
     setMode(location.hash === '#library' ? 'library' : 'practice');
@@ -369,7 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function openMassTag(mode) {
     massMode = mode;
-    const enabled = collectionList.filter((c) => c.enabled);
+    const chosen = collectionList.filter((c) => librarySelection.has(c.id));
     massTagError.textContent = '';
     massTagInput.value = '';
     const add = mode === 'add';
@@ -378,7 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
     massTagCreate.hidden = !add;
     const tags = add
       ? [...OmnivoreFilters.collectTags(collectionList)]
-      : [...OmnivoreFilters.collectTags(enabled)];
+      : [...OmnivoreFilters.collectTags(chosen)];
     massTagTags.replaceChildren();
     for (const t of tags.sort()) {
       const chip = document.createElement('span');
@@ -391,7 +417,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function applyMassTag(tag) {
-    const ids = collectionList.filter((c) => c.enabled).map((c) => c.id);
+    const ids = selectedIds();
     const action = massMode;
     const changed = await editTags(ids, tag, action, massTagError);
     if (changed === null) return;
@@ -435,6 +461,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderCollections() {
+    renderGrid();
+    renderSelectionBar();
+  }
+
+  function renderGrid() {
     grid.replaceChildren();
     updateMassButtons();
     const visible = filtered();
@@ -453,7 +484,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     for (const c of visible) {
       const tile = document.createElement('div');
-      tile.className = 'tile' + (c.enabled ? ' active' : '');
+      const libTile = isLibrary() && !reorderMode;
+      const isChecked = libTile && librarySelection.has(c.id);
+      tile.className = 'tile' + (c.enabled ? ' active' : '') + (isChecked ? ' checked' : '');
       const img = document.createElement('img');
       img.loading = 'lazy';
       img.src = `/api/collections/${c.id}/thumb`;
@@ -473,12 +506,24 @@ document.addEventListener('DOMContentLoaded', () => {
         tagsRow.appendChild(chip);
       }
       tile.append(img, name, count, tagsRow);
-      tile.addEventListener('contextmenu', (e) => {
-        if (document.body.dataset.mode !== 'library') return;
-        e.preventDefault();
-        if (reorderMode) return;
-        openTagMenu(c, e.clientX, e.clientY);
-      });
+      let check = null;
+      if (libTile) {
+        check = document.createElement('span');
+        check.className = 'tile-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = isChecked ? '✓' : '';
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'tile-more';
+        more.setAttribute('aria-label', `More for ${c.name}`);
+        more.textContent = '⋯';
+        more.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const r = more.getBoundingClientRect();
+          openTagMenu(c, r.left, r.bottom + 4);
+        });
+        tile.append(check, more);
+      }
       if (reorderMode) {
         tile.draggable = true;
         tile.dataset.id = c.id;
@@ -496,6 +541,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       tile.addEventListener('click', async () => {
         if (reorderMode) return;
+        if (isLibrary()) {
+          const on = !librarySelection.has(c.id);
+          if (on) librarySelection.add(c.id);
+          else librarySelection.delete(c.id);
+          tile.classList.toggle('checked', on);
+          if (check) check.textContent = on ? '✓' : '';
+          renderSelectionBar();
+          return;
+        }
         const next = !c.enabled;
         c.enabled = next;
         tile.classList.toggle('active', next);
@@ -514,7 +568,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   deleteBtn.addEventListener('click', async () => {
-    const chosen = collectionList.filter((c) => c.enabled);
+    const chosen = collectionList.filter((c) => librarySelection.has(c.id));
     const n = chosen.length;
     if (n === 0) return;
     const lines = chosen.slice(0, 10).map((c) => c.name);
@@ -528,13 +582,41 @@ document.addEventListener('DOMContentLoaded', () => {
     );
     if (!second) return;
     try {
-      await postJson('/api/collections/delete', { ids: enabledIds() });
+      await postJson('/api/collections/delete', { ids: chosen.map((c) => c.id) });
+      librarySelection.clear();
       await loadCollections();
       await loadPracticeSets();
       status.textContent = `Deleted ${countText(n)}`;
     } catch (err) {
       status.textContent = `Delete failed: ${err.message}`;
     }
+  });
+
+  function rescanMessage(results, names) {
+    const failed = results.filter((r) => r.error);
+    let msg = `Rescanned ${countText(results.length)}`;
+    if (failed.length > 0) {
+      msg += `; failed: ${failed.map((r) => `${names.get(r.id) || r.id} (${r.error})`).join(', ')}`;
+    }
+    return msg;
+  }
+
+  rescanSelectedBtn.addEventListener('click', async () => {
+    rescanSelectedBtn.disabled = true;
+    status.textContent = 'Rescanning…';
+    const names = new Map(collectionList.map((c) => [c.id, c.name]));
+    const results = [];
+    for (const id of selectedIds()) {
+      try {
+        const res = await postJson(`/api/collections/${id}/rescan`, {});
+        results.push({ id, imageCount: res.imageCount });
+      } catch (err) {
+        results.push({ id, error: err.message });
+      }
+    }
+    await loadCollections();
+    status.textContent = rescanMessage(results, names);
+    rescanSelectedBtn.disabled = false;
   });
 
   rescanAllBtn.addEventListener('click', async () => {
@@ -544,12 +626,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const { results } = await postJson('/api/rescan', {});
       const names = new Map(collectionList.map((c) => [c.id, c.name]));
       await loadCollections();
-      const failed = results.filter((r) => r.error);
-      let msg = `Rescanned ${countText(results.length)}`;
-      if (failed.length > 0) {
-        msg += `; failed: ${failed.map((r) => `${names.get(r.id) || r.id} (${r.error})`).join(', ')}`;
-      }
-      status.textContent = msg;
+      status.textContent = rescanMessage(results, names);
     } catch (err) {
       status.textContent = `Rescan failed: ${err.message}`;
     } finally {
@@ -575,6 +652,9 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const { collections } = await getJson('/api/collections');
       collectionList = collections;
+      for (const id of [...librarySelection]) {
+        if (!collectionList.some((c) => c.id === id)) librarySelection.delete(id);
+      }
       renderCollections();
       renderTagFilters();
       if (tagMenuId !== null && !tagMenu.hidden) renderTagMenu();
@@ -1097,11 +1177,17 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('add-folders').addEventListener('click', () => {
-    browser.hidden = false;
+    browserBackdrop.hidden = false;
     openFolder(currentPath);
   });
   closeBtn.addEventListener('click', () => {
-    browser.hidden = true;
+    browserBackdrop.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !adding && !browserBackdrop.hidden) browserBackdrop.hidden = true;
+  });
+  browserBackdrop.addEventListener('mousedown', (e) => {
+    if (e.target === browserBackdrop) browserBackdrop.hidden = true;
   });
 
   function startApp() {

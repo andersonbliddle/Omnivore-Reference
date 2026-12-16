@@ -4,7 +4,7 @@ button { background: #333; color: #ddd; border: 1px solid #555; border-radius: 4
 button:disabled { opacity: 0.5; cursor: default; }
 ul { list-style: none; padding: 0; }
 .icon-size-btn.active, #reorder.active { background: #1f6feb; border-color: #1f6feb; }
-.tile { box-sizing: border-box; background: #252526; border: 2px solid transparent; border-radius: 4px; padding: 4px; cursor: pointer; overflow: hidden; }
+.tile { position: relative; box-sizing: border-box; background: #252526; border: 2px solid transparent; border-radius: 4px; padding: 4px; cursor: pointer; overflow: hidden; }
 .tile img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
 .tile .tile-name { font-size: 0.85em; margin-top: 4px; word-break: break-word; }
 .tile .tile-count { font-size: 0.75em; color: #999; }
@@ -17,8 +17,7 @@ ul { list-style: none; padding: 0; }
 #session-controls { position: absolute; bottom: 0; left: 0; right: 0; display: flex; gap: 0.75rem; justify-content: center; align-items: center; padding: 0.75rem; background: rgba(0, 0, 0, 0.6); }
 .warning { color: #f5c542; }
 .danger { color: #ff4757; }
-#browser { background: #252526; border: 1px solid #3a3a3a; border-radius: 6px; padding: 1rem; margin-top: 1rem; max-width: 40rem; }
-#browser[hidden] { display: none; }
+#browser { background: #252526; border: 1px solid #3a3a3a; border-radius: 12px; padding: 1rem; width: min(560px, 92vw); }
 .browser-head { display: flex; gap: 1rem; align-items: center; }
 #breadcrumb a { color: #6cb6ff; cursor: pointer; text-decoration: underline; }
 #breadcrumb span.sep { margin: 0 0.3rem; color: #888; }
@@ -88,3 +87,17 @@ body[data-mode="practice"] [data-only="library"], body[data-mode="library"] [dat
 .tile.active { border-color: #1f6feb; }
 button.filter-tag { height: 30px; padding: 0 0.8rem; }
 button.filter-tag.excluded { background: #4a1c22; border-color: #ff4757; color: #ffb3bb; text-decoration: line-through; }
+#library-toolbar, #selection-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 52px; margin: 8px 0 12px; }
+#selection-bar { background: #1a2f4f; border: 1px solid #1f6feb; border-radius: 10px; padding: 0 8px 0 16px; }
+#selection-bar button { background: #22385a; border-color: #4a5f80; color: #fff; }
+#sel-count { font-weight: bold; }
+#selection-bar[hidden], #library-toolbar[hidden], #reorder-hint[hidden], .modal-backdrop[hidden] { display: none; }
+#selection-bar button.danger-outline, button.danger-outline { background: transparent; border-color: #ff4757; color: #ff8a95; }
+#add-folders { background: #1f6feb; border-color: #1f6feb; color: #fff; font-weight: bold; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 4; background: rgba(0, 0, 0, .6); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; }
+#folders { max-height: 50vh; overflow: auto; }
+body[data-mode="library"] .tile.active { border-color: transparent; }
+body[data-mode="library"] .tile.checked { border-color: #1f6feb; }
+.tile-check { position: absolute; top: 12px; left: 12px; width: 22px; height: 22px; border-radius: 6px; background: rgba(0, 0, 0, .45); border: 1px solid #8a8a8a; color: #fff; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.tile.checked .tile-check { background: #1f6feb; border-color: #1f6feb; }
+.tile-more { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; background: rgba(0, 0, 0, .5); color: #fff; border: none; padding: 0; }
