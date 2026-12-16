@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>omnivore-reference</Name>
+  <Repository>192.168.1.67:5000/omnivore-reference:v1</Repository>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <WebUI>http://omnivore.nas/</WebUI>
+  <Overview>Omnivore Reference: timed figure and gesture drawing practice from your reference image folders. Switch Network to Caddy's Docker network; no ports are published.</Overview>
+  <Config Name="Library" Target="/library" Default="" Mode="ro" Description="Reference image share (read-only). Never /mnt/user/seeding." Type="Path" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/omnivore-reference/config" Mode="rw" Description="SQLite database" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/omnivore-reference/config</Config>
+  <Config Name="Cache" Target="/cache" Default="/mnt/user/appdata/omnivore-reference/cache" Mode="rw" Description="Thumbnail cache (safe to delete)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/omnivore-reference/cache</Config>
+  <Config Name="Password hash" Target="PASSWORD_HASH" Default="" Mode="" Description="Output of npm run hash-password" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+</Container>

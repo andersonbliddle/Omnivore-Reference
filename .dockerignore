@@ -1,0 +1,15 @@
+node_modules
+.git
+.notes.git
+.env
+data
+dist
+docs
+plans
+worklogs
+tests
+thumbnail_cache
+settings.json
+settings_backups
+*.md
+unraid

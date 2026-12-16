@@ -5,7 +5,7 @@ module.exports = [
   { ignores: ['dist/**', 'node_modules/**', 'thumbnail_cache/**', 'settings_backups/**'] },
   js.configs.recommended,
   {
-    files: ['main.js', 'preload.js', 'eslint.config.js', 'tests/**/*.js', 'server/**/*.js'],
+    files: ['main.js', 'preload.js', 'eslint.config.js', 'tests/**/*.js', 'server/**/*.js', 'scripts/**/*.js'],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.node } },
   },
   {
