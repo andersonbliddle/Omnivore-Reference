@@ -152,7 +152,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const deleteBtn = document.getElementById('delete-selected');
   const tagMenuRescan = document.getElementById('tag-menu-rescan');
   let massMode = null;
-  const librarySelection = new Set();
   const selectionBar = document.getElementById('selection-bar');
   const libraryToolbar = document.getElementById('library-toolbar');
   const selCount = document.getElementById('sel-count');
@@ -160,7 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const rescanSelectedBtn = document.getElementById('rescan-selected');
 
   function selectedIds() {
-    return collectionList.filter((c) => librarySelection.has(c.id)).map((c) => c.id);
+    return collectionList.filter((c) => c.enabled).map((c) => c.id);
   }
 
   function isLibrary() {
@@ -177,8 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('clear-selection').addEventListener('click', () => {
-    librarySelection.clear();
-    renderCollections();
+    setAllEnabled(false);
   });
 
   function filtered() {
@@ -252,7 +250,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   reorderBtn.addEventListener('click', () => {
-    librarySelection.clear();
     setReorderMode(!reorderMode);
     renderCollections();
   });
@@ -373,7 +370,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (reorderMode) setReorderMode(false);
       browserBackdrop.hidden = true;
       closeTagMenu();
-      librarySelection.clear();
       massTag.hidden = true;
     }
     document.body.dataset.mode = mode;
@@ -395,7 +391,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function openMassTag(mode) {
     massMode = mode;
-    const chosen = collectionList.filter((c) => librarySelection.has(c.id));
+    const chosen = collectionList.filter((c) => c.enabled);
     massTagError.textContent = '';
     massTagInput.value = '';
     const add = mode === 'add';
@@ -485,7 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const c of visible) {
       const tile = document.createElement('div');
       const libTile = isLibrary() && !reorderMode;
-      const isChecked = libTile && librarySelection.has(c.id);
+      const isChecked = libTile && c.enabled;
       tile.className = 'tile' + (c.enabled ? ' active' : '') + (isChecked ? ' checked' : '');
       const img = document.createElement('img');
       img.loading = 'lazy';
@@ -541,25 +537,22 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       tile.addEventListener('click', async () => {
         if (reorderMode) return;
-        if (isLibrary()) {
-          const on = !librarySelection.has(c.id);
-          if (on) librarySelection.add(c.id);
-          else librarySelection.delete(c.id);
-          tile.classList.toggle('checked', on);
-          if (check) check.textContent = on ? '✓' : '';
-          renderSelectionBar();
-          return;
-        }
         const next = !c.enabled;
-        c.enabled = next;
-        tile.classList.toggle('active', next);
-        updateMassButtons();
+        const paint = (on) => {
+          c.enabled = on;
+          tile.classList.toggle('active', on);
+          if (check) {
+            tile.classList.toggle('checked', on);
+            check.textContent = on ? '✓' : '';
+          }
+          updateMassButtons();
+          renderSelectionBar();
+        };
+        paint(next);
         try {
           await patchJson(`/api/collections/${c.id}`, { enabled: next });
         } catch (err) {
-          c.enabled = !next;
-          tile.classList.toggle('active', !next);
-          updateMassButtons();
+          paint(!next);
           status.textContent = `Failed to update collection: ${err.message}`;
         }
       });
@@ -568,7 +561,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   deleteBtn.addEventListener('click', async () => {
-    const chosen = collectionList.filter((c) => librarySelection.has(c.id));
+    const chosen = collectionList.filter((c) => c.enabled);
     const n = chosen.length;
     if (n === 0) return;
     const lines = chosen.slice(0, 10).map((c) => c.name);
@@ -583,7 +576,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!second) return;
     try {
       await postJson('/api/collections/delete', { ids: chosen.map((c) => c.id) });
-      librarySelection.clear();
       await loadCollections();
       await loadPracticeSets();
       status.textContent = `Deleted ${countText(n)}`;
@@ -652,9 +644,6 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const { collections } = await getJson('/api/collections');
       collectionList = collections;
-      for (const id of [...librarySelection]) {
-        if (!collectionList.some((c) => c.id === id)) librarySelection.delete(id);
-      }
       renderCollections();
       renderTagFilters();
       if (tagMenuId !== null && !tagMenu.hidden) renderTagMenu();
