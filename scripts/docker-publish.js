@@ -4,8 +4,8 @@ const path = require('node:path');
 const IMAGE = '192.168.1.67:5000/omnivore-reference';
 
 function parseTag(arg) {
-  if (typeof arg === 'string' && /^v\d+$/.test(arg)) return arg;
-  throw new Error('use a version tag like v1 (never latest)');
+  if (typeof arg === 'string' && /^v\d+\.\d+(\.\d+)?$/.test(arg)) return arg;
+  throw new Error('use a version tag like v2.1 or v2.1.1 (never latest)');
 }
 
 function publishCommands(tag) {
